@@ -1,0 +1,47 @@
+# NebiusMocker
+
+> NebiusMocker is an open-source (Apache-2.0), LocalStack-style local emulator of the Nebius AI Cloud API, written in
+> Go. It serves the same gRPC services as Nebius, so the official Nebius Terraform provider (nebius/nebius), Go SDK
+> (github.com/nebius/gosdk) and nebius CLI run against a laptop or CI with no Nebius account. It is not an official
+> Nebius project.
+
+Use it to develop and test Terraform modules, Go programs and CLI scripts for Nebius locally. Start it with
+`go run ./cmd/nebius-mocker` (gRPC on :4566), then point the provider at it with
+`resolvers = { "*" = "127.0.0.1:4566" }`, `address_options = { "*" = { insecure = true } }` and
+`token = "nmock-dev-admin"`. The seeded project is `project-e00mock000000000default` (eu-north1). 114 of the
+provider's 116 objects work and are tested end to end; the other two are provider-local.
+
+Covered: IAM with enforced authorization, VPC, Compute (images, disks, snapshots, instances, GPU clusters, NVL instance
+groups, shared filesystems), Managed Kubernetes (optionally real k3s clusters), Object Storage (S3 via RustFS),
+Container Registry (docker push/pull via Harbor), MysteryBox, KMS, DNS, Quotas, Billing, Capacity, Managed PostgreSQL
+and MLflow (optionally real servers in Docker), AI endpoints, Applications, Tunnels, audit logs. VMs don't boot.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/README.md): what works, quick start, configuration
+- [FAQ](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/faq.md): Terraform, Go SDK and CLI setup, CI, comparison with LocalStack, limits
+- [Terraform support matrix](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/terraform.md): every resource, data source and ephemeral resource of the provider, with status
+- [Services catalog](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/README.md): every Nebius gRPC service and its emulation tier
+- [Configuration](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/architecture/11-configuration.md): every NEBIUS_MOCKER_* setting
+
+## Services
+
+- [IAM](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/iam.md)
+- [VPC](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/vpc.md)
+- [Compute](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/compute.md)
+- [Managed Kubernetes](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/mk8s.md)
+- [Object Storage](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/storage.md)
+- [Container Registry](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/registry.md)
+- [MysteryBox](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/mysterybox.md)
+- [KMS](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/kms.md)
+- [DNS](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/dns.md)
+- [Managed PostgreSQL](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/msp-postgresql.md)
+- [Managed MLflow](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/msp-mlflow.md)
+- [Quotas](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/quotas.md)
+- [Billing](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/billing.md)
+- [Capacity](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/services/capacity.md)
+
+## Optional
+
+- [Architecture](https://raw.githubusercontent.com/kfirgollan/NebiusMocker/main/docs/architecture/README.md): design, layout, request pipeline, test harness
+- [Source](https://github.com/kfirgollan/NebiusMocker)

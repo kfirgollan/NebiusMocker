@@ -10,53 +10,46 @@ CI with no Nebius account.
 > it is production grade. Its coverage and behavior will keep changing, driven by how I use Nebius. Issues and
 > contributions are welcome.
 
-> Status: early. **IAM groups, memberships, access permits, service accounts and access keys, with enforced
-> authorization,** and **Object Storage buckets and objects** (S3 data plane backed by [RustFS](https://github.com/rustfs/rustfs))
-> work end to end with the official Terraform provider and SDKs. **Compute images** (public catalog per region, custom
-> images imported from Object Storage) work with the provider's image data source, the Go SDK and the `nebius` CLI. See
-> [docs/services/iam.md](docs/services/iam.md#implementation-status),
-> [docs/services/storage.md](docs/services/storage.md#implementation-status),
-> [docs/services/compute.md](docs/services/compute.md#implementation-status) and the [roadmap](docs/architecture/13-milestones.md).
-> **Container Registry** works with Terraform, the Go SDK, the `nebius` CLI and `docker push/pull` (images stored in
-> [Harbor](https://goharbor.io)); see [docs/services/registry.md](docs/services/registry.md#implementation-status).
-> **KMS** symmetric and asymmetric keys work with real crypto (AES-256-GCM, ECDSA, RSA-OAEP), plus rotation and
-> delayed deletion, through Terraform, the Go SDK and the `nebius kms` CLI; see
-> [docs/services/kms.md](docs/services/kms.md#implementation-status).
-> **DNS** private zones and records work through Terraform, the Go SDK and the `nebius dns` CLI, and resolve with
-> `dig @127.0.0.1 -p 4653 <name>` against the mock's DNS responder; see
-> [docs/services/dns.md](docs/services/dns.md#implementation-status).
-> **Capacity** block groups (GPU reservations, seeded from a catalog, with intervals on the mock clock), project
-> capacity allowances and resource advice work with Terraform, the Go SDK and the `nebius capacity` CLI; see
-> [docs/services/capacity.md](docs/services/capacity.md#implementation-status).
-> **Billing** pricing policies (maximum prices of preemptible VMs) work through Terraform, the Go SDK and the
-> `nebius billing` CLI; spot prices and the cost calculator answer from a configurable, illustrative price list
-> (`NEBIUS_MOCKER_BILLING_PRICES_FILE`); see [docs/services/billing.md](docs/services/billing.md#implementation-status).
-> **MysteryBox (SecretStash) secrets, versions and payloads** work with the official Terraform provider, CLI and Go
-> SDK: see [docs/services/mysterybox.md](docs/services/mysterybox.md#implementation-status).
-> **VPC networking** (pools, networks, subnets, private and public allocations, route tables and routes, security
-> groups and rules, with real IPAM; `vpc.v1alpha1` as a second view of the same resources, incl. scopes) works with
-> Terraform, the Go SDK and the `nebius vpc` CLI; see
-> [docs/services/vpc.md](docs/services/vpc.md#implementation-status).
-> **Serverless AI endpoints** keep a real inventory (validation, lifecycle, start/stop/restart, auth token or
-> MysteryBox secret) through Terraform, the Go SDK and the `nebius ai endpoint` CLI. No container runs: each endpoint
-> URL points at an HTTPS stub on `:4600` (local CA, trust it with `curl --cacert`) that answers
-> `200 "endpoint was called"` to authorized calls; see
-> [docs/services/ai.md](docs/services/ai.md#implementation-status).
-> **Managed Kubernetes** clusters and node groups (v1 and v1alpha1; each node is a compute instance, with the version
-> catalog, compatibility matrix, preflight checks and `get-credentials` kubeconfig) work with Terraform, the Go SDK and
-> the `nebius mk8s` CLI. The default `mock` backend runs no Kubernetes API; see
-> [docs/services/mk8s.md](docs/services/mk8s.md#implementation-status). **Applications** K8s releases are an inventory
-> (nothing is installed); see [docs/services/applications.md](docs/services/applications.md#implementation-status).
-> **Tunnels** (`nebius_tunnel_v1_tunnel`, `nebius tunnel`) are an inventory too: they stay `DISCONNECTED`, because the
-> Nebius tunnel agent speaks an undocumented protocol to the edge; see
-> [docs/services/tunnel.md](docs/services/tunnel.md#implementation-status).
-> **Quotas**: every tenant and project has a `QuotaAllowance` per quota with live usage, and creates across compute,
-> VPC, DNS, Object Storage, mk8s, Container Registry, MysteryBox, KMS, Managed PostgreSQL and Managed MLflow that would
-> exceed an allowance fail with `RESOURCE_EXHAUSTED` + `QuotaFailure`, as in Nebius. Defaults are high; lower one with
-> Terraform, the Go SDK or `nebius quotas quota-allowance create`; see [docs/services/quotas.md](docs/services/quotas.md#implementation-status).
-> **Audit logs**: every mutating call to any service (plus authorization denials) is recorded as a redacted audit
-> event, searchable with the documented filter language and exportable to Object Storage through the Go SDK and
-> `nebius audit`; see [docs/services/audit.md](docs/services/audit.md#implementation-status).
+Use it to develop and test Nebius infrastructure code locally: Terraform modules, Go programs that use `gosdk`,
+`nebius` CLI scripts and CI pipelines. Every Terraform object of the official provider (0.6.91) that calls the API,
+**114 of its 116**, works against the mock and is tested end to end
+([support matrix](docs/terraform.md)).
+
+## What works
+
+| Area | What you get | Doc |
+|---|---|---|
+| IAM | Tenants, projects, groups, memberships, access permits, service accounts, access keys, auth public keys, federations, federation certificates, federated credentials and invitations. Authorization is enforced (`NEBIUS_MOCKER_AUTHZ=enforce`), and service-account credentials go through token exchange | [iam.md](docs/services/iam.md#implementation-status) |
+| VPC | Pools, networks, subnets, private and public allocations, route tables and routes, security groups and rules, with real IPAM. `vpc.v1alpha1` (incl. scopes) is a second view of the same resources | [vpc.md](docs/services/vpc.md#implementation-status) |
+| Compute | Public image catalog and image imports from Object Storage, disks, snapshots, instances (incl. GPU platforms), GPU clusters, NVL instance groups and shared filesystems. Filesystems hold real data and mount with rclone. VMs don't boot | [compute.md](docs/services/compute.md#implementation-status) |
+| Managed Kubernetes | Clusters and node groups (v1, v1alpha1), with each node a compute instance. With the `k3s` backend, each cluster is real Kubernetes in Docker, and `nebius mk8s cluster get-credentials` plus `kubectl` work with your IAM token | [mk8s.md](docs/services/mk8s.md#implementation-status) |
+| Object Storage | Buckets and an S3 data plane on [RustFS](https://github.com/rustfs/rustfs) (`aws s3`, any S3 SDK), with CORS, policies, lifecycle rules, inventories and transfers that really copy data | [storage.md](docs/services/storage.md#implementation-status) |
+| Container Registry | Registries and artifacts, plus `docker push`/`pull` through [Harbor](https://goharbor.io) | [registry.md](docs/services/registry.md#implementation-status) |
+| MysteryBox, KMS | Secrets, versions and payloads; symmetric and asymmetric keys with real crypto, rotation and delayed deletion | [mysterybox.md](docs/services/mysterybox.md#implementation-status), [kms.md](docs/services/kms.md#implementation-status) |
+| DNS | Zones and records that resolve with `dig` against the mock's DNS responder | [dns.md](docs/services/dns.md#implementation-status) |
+| Managed PostgreSQL, MLflow | Clusters, backups and restores. With the `docker` backend, real PostgreSQL (replicas, PgBouncer) and a real MLflow tracking server | [msp-postgresql.md](docs/services/msp-postgresql.md#implementation-status), [msp-mlflow.md](docs/services/msp-mlflow.md#implementation-status) |
+| Quotas, Billing, Capacity | Quota allowances enforced across services (`RESOURCE_EXHAUSTED`), pricing policies and spot prices, capacity block groups, allowances and advice | [quotas.md](docs/services/quotas.md#implementation-status), [billing.md](docs/services/billing.md#implementation-status), [capacity.md](docs/services/capacity.md#implementation-status) |
+| AI endpoints, Applications, Tunnels | Inventories: an endpoint URL answers `200 "endpoint was called"`, a K8s release installs nothing, and a tunnel stays `DISCONNECTED` | [ai.md](docs/services/ai.md#implementation-status), [applications.md](docs/services/applications.md#implementation-status), [tunnel.md](docs/services/tunnel.md#implementation-status) |
+| Audit logs | Every mutating call and every denial is recorded, searchable and exportable to Object Storage | [audit.md](docs/services/audit.md#implementation-status) |
+
+The full list of services and RPCs is in the [services catalog](docs/services/README.md).
+
+## Common questions
+
+**How do I test Nebius Terraform code without a Nebius account?** Run `make run` and point the official `nebius/nebius`
+provider at `127.0.0.1:4566` with `resolvers`, `address_options` and a dev token (see the [quick start](#quick-start)).
+`terraform apply`, `plan` and `destroy` work as against the real cloud, in a few seconds and for free, so it also suits CI.
+
+**Do I need a patched provider, SDK or CLI?** No. The mock speaks the same gRPC API as Nebius, so the unmodified
+Terraform provider, [`gosdk`](https://github.com/nebius/gosdk) and `nebius` CLI work with only their usual endpoint
+settings.
+
+**What doesn't it do?** It runs no VMs or GPUs, and the tunnel data plane, SAML sign-in and real prices aren't
+modeled. State lives in memory, so a restart clears it. Each service doc lists what isn't supported yet.
+
+**Is it an official Nebius project?** No. See the notice above.
+
+More answers, including Go SDK and CLI setup and how this compares with LocalStack, are in the [FAQ](docs/faq.md).
 
 ## Quick start
 
@@ -190,6 +183,15 @@ Common settings (all `NEBIUS_MOCKER_*` env vars, see [configuration](docs/archit
 | `NEBIUS_MOCKER_COMPUTE_IMAGES_FILE` | built-in | Replace the public image catalog ([format](docs/services/compute.md#catalogs-seed)) |
 | `NEBIUS_MOCKER_COMPUTE_FABRICS_FILE` | built-in | Replace the InfiniBand fabric catalog of GPU clusters ([format](docs/services/compute.md#gpu-clusters-implemented)) |
 | `NEBIUS_MOCKER_REGISTRY_BACKEND` | `memory` | `harbor` stores images in Harbor and serves docker on `NEBIUS_MOCKER_REGISTRY_LISTEN` (`:4590`) |
+| `NEBIUS_MOCKER_OBJSTORE` | `memory` | `rustfs` stores objects in RustFS (`NEBIUS_MOCKER_OBJSTORE_ENDPOINT`, default `http://127.0.0.1:9000`) |
+| `NEBIUS_MOCKER_STORAGE_S3_LISTEN` | `:4580` | Object Storage S3 front (`off` disables it) |
+| `NEBIUS_MOCKER_DNS_LISTEN` | `:4653` | DNS responder for the mock's zones, UDP and TCP (`off` disables it) |
+| `NEBIUS_MOCKER_QUOTAS_LIMITS` | catalog defaults | Default quota limits, e.g. `compute.instance.count=2,compute.disk.size.network-ssd=4Ti` |
+| `NEBIUS_MOCKER_MK8S_BACKEND` | `mock` | Kubernetes data plane of mk8s clusters (`mock` runs no Kubernetes API); `NEBIUS_MOCKER_MK8S_VERSIONS` sets the version catalog (`1.34,1.35,1.36`) |
+| `NEBIUS_MOCKER_MSP_POSTGRESQL_BACKEND` / `NEBIUS_MOCKER_MSP_MLFLOW_BACKEND` | `mock` | `docker` runs real PostgreSQL / MLflow clusters in Docker |
+| `NEBIUS_MOCKER_APPLICATIONS_PRODUCTS` | six `nebius/*` slugs | Marketplace product slugs an Applications K8s release may install |
+| `NEBIUS_MOCKER_AI_LISTEN` | `127.0.0.1:4600` | HTTPS stub that AI endpoint URLs point at (`NEBIUS_MOCKER_AI_PUBLIC_URL` overrides the advertised base URL; TCP ports use `NEBIUS_MOCKER_AI_TCP_LISTEN`, `:4601`) |
+| `NEBIUS_MOCKER_AI_TLS_DIR` | `<user config dir>/nebius-mocker/ca` | Local CA of the AI data plane; trust `<dir>/ca.pem` (`curl --cacert`) |
 
 ### Container Registry with docker
 
@@ -247,15 +249,6 @@ psql "host=127.0.0.1 port=<port of status.connection_endpoints.private_read_writ
 
 Details in [docs/services/msp-postgresql.md](docs/services/msp-postgresql.md#docker-backend-real-postgresql) and
 [docs/services/msp-mlflow.md](docs/services/msp-mlflow.md#docker-backend-a-real-tracking-server).
-| `NEBIUS_MOCKER_OBJSTORE` | `memory` | `rustfs` stores objects in RustFS (`NEBIUS_MOCKER_OBJSTORE_ENDPOINT`, default `http://127.0.0.1:9000`) |
-| `NEBIUS_MOCKER_STORAGE_S3_LISTEN` | `:4580` | Object Storage S3 front (`off` disables it) |
-| `NEBIUS_MOCKER_DNS_LISTEN` | `:4653` | DNS responder for the mock's zones, UDP and TCP (`off` disables it) |
-| `NEBIUS_MOCKER_QUOTAS_LIMITS` | catalog defaults | Default quota limits, e.g. `compute.instance.count=2,compute.disk.size.network-ssd=4Ti` |
-| `NEBIUS_MOCKER_MK8S_BACKEND` | `mock` | Kubernetes data plane of mk8s clusters (`mock` runs no Kubernetes API); `NEBIUS_MOCKER_MK8S_VERSIONS` sets the version catalog (`1.34,1.35,1.36`) |
-| `NEBIUS_MOCKER_MSP_POSTGRESQL_BACKEND` / `NEBIUS_MOCKER_MSP_MLFLOW_BACKEND` | `mock` | `docker` runs real PostgreSQL / MLflow clusters in Docker |
-| `NEBIUS_MOCKER_APPLICATIONS_PRODUCTS` | six `nebius/*` slugs | Marketplace product slugs an Applications K8s release may install |
-| `NEBIUS_MOCKER_AI_LISTEN` | `127.0.0.1:4600` | HTTPS stub that AI endpoint URLs point at (`NEBIUS_MOCKER_AI_PUBLIC_URL` overrides the advertised base URL; TCP ports use `NEBIUS_MOCKER_AI_TCP_LISTEN`, `:4601`) |
-| `NEBIUS_MOCKER_AI_TLS_DIR` | `<user config dir>/nebius-mocker/ca` | Local CA of the AI data plane; trust `<dir>/ca.pem` (`curl --cacert`) |
 
 ## Development
 

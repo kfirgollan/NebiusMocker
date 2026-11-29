@@ -6,7 +6,8 @@ behaves the way they do. That covers authentication, permissions, quotas, async 
 The Nebius CLI, SDKs and Terraform provider can therefore run against a laptop or a CI container
 instead of a real tenant.
 
-> Status: early, with working services. See the [Terraform support matrix](terraform.md) and each service doc's **Implementation status** section.
+> Status: 114 of the official Terraform provider's 116 objects work and are tested end to end; see the [Terraform support matrix](terraform.md)
+> and each service doc's **Implementation status** section. Questions: [FAQ](faq.md).
 
 ## Map
 
@@ -14,6 +15,7 @@ instead of a real tenant.
 |---|---|
 | [Architecture](architecture/README.md) | Goals, system design, Go module layout, request pipeline, IAM, state, lifecycles, quotas, deployment, test harness, milestones, decisions |
 | [Terraform support](terraform.md) | Using the official Terraform provider against the mock, and which of its 116 objects are supported today versus the official provider docs |
+| [FAQ](faq.md) | Testing Nebius Terraform, Go SDK and CLI code locally: setup, CI, comparison with LocalStack, limits |
 | [Services catalog](services/README.md) | Every public Nebius service (91 gRPC services, 488 RPCs), how each one will be emulated, and what the Terraform provider needs from it |
 
 ## Sources of truth

@@ -12,3 +12,19 @@
   mermaid.initialize({ startOnLoad: false });
   await mermaid.run();
 </script>
+<!-- Describe the project to search engines and AI assistants (home page only). -->
+{% if page.url == "/" %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "NebiusMocker",
+  "alternateName": "Nebius Mocker",
+  "description": "A LocalStack-style local emulator of the Nebius AI Cloud API. The official Nebius Terraform provider, Go SDK and nebius CLI run against it unmodified, with no Nebius account.",
+  "codeRepository": "https://github.com/kfirgollan/NebiusMocker",
+  "programmingLanguage": "Go",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "keywords": "Nebius, Nebius AI Cloud, emulator, mock, LocalStack, Terraform, local development, testing, gRPC"
+}
+</script>
+{% endif %}
