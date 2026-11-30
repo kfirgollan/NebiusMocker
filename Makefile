@@ -5,7 +5,7 @@ GO        ?= go
 LINT      := $(GO) tool -modfile=tools/go.mod golangci-lint
 BIN_DIR   := bin
 
-.PHONY: all build fmt lint test e2e e2e-storage e2e-images e2e-filesystems e2e-registry e2e-mk8s e2e-msp docker-image check hooks run tidy clean
+.PHONY: all build fmt lint test e2e e2e-storage e2e-images e2e-filesystems e2e-registry e2e-mk8s e2e-msp e2e-provider-acc docker-image check hooks run tidy clean
 
 all: check
 
@@ -93,6 +93,17 @@ e2e-msp: ## Managed PostgreSQL + MLflow on Docker (needs Docker + terraform): Te
 	@$(MSP_CLEANUP)
 	@status=0; $(GO) test -tags e2e_msp -count=1 -timeout 60m -v ./pkg/dockerhost/crashwatch/... ./services/msppostgresql/backend/... ./services/mspmlflow/backend/... ./test/msp/... || status=$$?; \
 	$(MSP_CLEANUP); exit $$status
+
+# e2e-provider-acc runs the official provider's own end-to-end tests (TF_ACC=1,
+# the ones upstream's CI runs against a real account) against the mocker: the
+# pinned release's source, unmodified, in a Linux container that resolves the
+# Nebius API names to the mocker and trusts its TLS CA.
+PROVIDERACC_CLEANUP := docker ps -aq --filter label=nebius-mocker.test=provideracc | xargs docker rm -f -v >/dev/null 2>&1 || true
+
+e2e-provider-acc: ## The official provider's own TF_ACC e2e tests against the mock (needs Docker + git)
+	@$(PROVIDERACC_CLEANUP)
+	@status=0; $(GO) test -tags e2e_provideracc -count=1 -timeout 30m -v ./test/provideracc/... || status=$$?; \
+	$(PROVIDERACC_CLEANUP); exit $$status
 
 check: lint test ## Everything the pre-commit hook runs
 

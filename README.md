@@ -135,6 +135,9 @@ resource "nebius_compute_v1_instance" "gpu" {
 - **Fidelity:** each supported resource goes through create, an empty `terraform plan`, an in-place update, another
   empty plan, replacement on immutable attributes, and destroy, all with the official provider. If a plan after
   apply shows a diff, that is a bug in the mock.
+- **The provider's own tests:** its upstream end-to-end tests (`TF_ACC=1`, the ones Nebius's CI runs against a real
+  account) pass unmodified against the mock, configured only through a nebius CLI profile: `make e2e-provider-acc`
+  ([details](docs/terraform.md#summary)).
 - **Seeded parents:** tenant `tenant-e00mock0000000000default`, project `project-e00mock000000000default` (`eu-north1`)
   with a default network and `default-subnet`, and public images in `project-e00public-images`.
 - **Authorization:** `NEBIUS_MOCKER_AUTHZ=enforce` makes permits real, so `nmock-dev-viewer` gets `PERMISSION_DENIED` on
@@ -261,6 +264,7 @@ make e2e-images  # compute images on RustFS with the Go SDK and the nebius CLI (
 make e2e-filesystems  # shared filesystems on RustFS mounted with rclone (FUSE in Docker) via a filesystem bucket
 make e2e-registry  # Harbor + nebius CLI + docker push/pull (needs Docker; Harbor is started and removed)
 make e2e-storage  # Object Storage with RustFS in Docker: Terraform (nebius + aws providers), gosdk + AWS SDK, nebius + aws CLIs
+make e2e-provider-acc  # the official provider's own TF_ACC end-to-end tests, unmodified, against the mock (Docker)
 ```
 
 Read [docs/architecture](docs/architecture/README.md) first. The Go rules for this repo live in `.claude/skills/`

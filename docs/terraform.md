@@ -24,6 +24,13 @@ another empty plan, replacement where the provider marks attributes as immutable
 checked through the Go SDK after each step. For a missing object, the mock answers `UNIMPLEMENTED`, so
 `terraform apply` fails with an error that names the gRPC service.
 
+The provider's **own** end-to-end tests pass against the mock as well: `make e2e-provider-acc` runs upstream's
+`TestE2E*` tests with `TF_ACC=1`, the ones its CI runs against a real Nebius account. It uses the pinned release's
+source, unmodified, configured only through the nebius CLI profile file those tests read, whose endpoint is the mock
+(over TLS, with the API names resolved to it as in `/etc/hosts`). At provider 0.6.91 that is
+`TestE2EStorageBucketLifecycle`. The provider's `TestAcc*` tests start their own in-process fakes, so they don't
+involve a backend.
+
 ## Pointing the provider at the mock
 
 ```hcl
