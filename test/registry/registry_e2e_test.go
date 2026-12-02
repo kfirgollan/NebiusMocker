@@ -53,7 +53,7 @@ var pushedDigest = regexp.MustCompile(`digest: (sha256:[0-9a-f]{64})`)
 type e2eEnv struct {
 	image                               string // the nebius-mocker image under test
 	network, internalURL                string // Harbor's compose network and URL inside it
-	harborUser, harborPass              string
+	harborUser, harborPass, harborURL   string // harborURL is Harbor's REST API from the host
 	projectID, editorToken, viewerToken string
 }
 
@@ -65,7 +65,7 @@ func envFromMake(t *testing.T) e2eEnv {
 	}
 	e := e2eEnv{
 		image: get("NEBIUS_MOCKER_E2E_IMAGE"), network: get("HARBOR_NETWORK"), internalURL: get("HARBOR_INTERNAL_URL"),
-		harborUser: get("HARBOR_USERNAME"), harborPass: get("HARBOR_PASSWORD"),
+		harborUser: get("HARBOR_USERNAME"), harborPass: get("HARBOR_PASSWORD"), harborURL: get("HARBOR_URL"),
 		projectID: config.DefaultProjectID, editorToken: config.DefaultEditorToken, viewerToken: config.DefaultViewerToken,
 	}
 	if e.image == "" || e.network == "" || e.internalURL == "" {

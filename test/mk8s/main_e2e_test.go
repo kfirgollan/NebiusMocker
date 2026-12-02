@@ -52,6 +52,14 @@ const maxAgents = 4
 
 func startEnv(t *testing.T) *env {
 	t.Helper()
+	e := startMocker(t)
+	e.user = startUserMachine(t, e.d, e.ca)
+	return e
+}
+
+// startMocker is the mocker with the k3s backend, without the user machine.
+func startMocker(t *testing.T) *env {
+	t.Helper()
 	d := newDocker(t)
 	names := append([]string{"*.api.nebius.cloud", "*.iam.api.nebius.cloud", "localhost"}, apiHosts...)
 	ca := testca.New(t, names, nil)
@@ -70,9 +78,7 @@ func startEnv(t *testing.T) *env {
 			c.MK8sK3s.MaxAgents = maxAgents
 		}))
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	e := &env{d: d, inst: inst, ca: ca, addr: addr, port: port, sdk: tlsSDK(t, addr, ca, inst.Token)}
-	e.user = startUserMachine(t, d, ca)
-	return e
+	return &env{d: d, inst: inst, ca: ca, addr: addr, port: port, sdk: tlsSDK(t, addr, ca, inst.Token)}
 }
 
 // tlsSDK is the official Go SDK over TLS, trusting the test CA.
