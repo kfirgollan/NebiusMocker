@@ -58,7 +58,8 @@ func TestMysteryBoxResources(t *testing.T) {
 }
 
 // TestMysteryBoxPayload checks that the secret's value, not just its metadata,
-// stays with its owner.
+// stays with its owner. Reading a payload is the verb "read" (not "get"), so
+// the interceptor answers PermissionDenied, not NotFound.
 func TestMysteryBoxPayload(t *testing.T) {
 	t.Parallel()
 	inst := startMocker(t)
@@ -73,12 +74,12 @@ func TestMysteryBoxPayload(t *testing.T) {
 		t.Fatalf("B GetByKey(own secret) = %v, %v, want %q", got, err, secretValue)
 	}
 	got, err = payloads(a).GetByKey(ctx, &mysteryboxpb.GetPayloadByKeyRequest{SecretId: id, Key: "password"})
-	wantCode(t, "A GetByKey(B's secret)", err, codes.NotFound, codes.PermissionDenied)
+	wantCode(t, "A GetByKey(B's secret)", err, codes.PermissionDenied)
 	if got.GetData().GetStringValue() != "" {
 		t.Errorf("A GetByKey(B's secret) leaked the value %q", got.GetData().GetStringValue())
 	}
 	all, err := payloads(a).Get(ctx, &mysteryboxpb.GetPayloadRequest{SecretId: id})
-	wantCode(t, "A Get payload(B's secret)", err, codes.NotFound, codes.PermissionDenied)
+	wantCode(t, "A Get payload(B's secret)", err, codes.PermissionDenied)
 	if len(all.GetData()) != 0 {
 		t.Errorf("A Get payload(B's secret) leaked %d entries", len(all.GetData()))
 	}

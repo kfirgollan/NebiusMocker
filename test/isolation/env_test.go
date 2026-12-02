@@ -55,15 +55,25 @@ const loopback = "127.0.0.1:0"
 // tenants are separated only by the product's own checks.
 func startMocker(t *testing.T) *testkit.Instance {
 	t.Helper()
+	inst, _ := startMockerDNS(t)
+	return inst
+}
+
+// startMockerDNS is startMocker that also returns the DNS module, whose
+// DNSAddr is the responder's address.
+func startMockerDNS(t *testing.T) (*testkit.Instance, *dns.Module) {
+	t.Helper()
+	dnsMod := dns.New(dns.WithListen(loopback))
 	mods := []mocker.Module{
 		iam.New(), compute.New(), registry.New(), kms.New(), storage.New(storage.WithS3Listen(loopback)), mysterybox.New(), vpc.New(),
-		ai.New(ai.WithListen(loopback), ai.WithTLSDir(t.TempDir())), audit.New(), dns.New(dns.WithListen(loopback)), mk8s.New(), applications.New(), tunnel.New(), capacity.New(), billing.New(),
+		ai.New(ai.WithListen(loopback), ai.WithTLSDir(t.TempDir())), audit.New(), dnsMod, mk8s.New(), applications.New(), tunnel.New(), capacity.New(), billing.New(),
 		quotas.New(), mspmlflow.New(), msppostgresql.New(),
 	}
-	return testkit.StartT(t, mods,
+	inst := testkit.StartT(t, mods,
 		testkit.WithAuthnRequired(), testkit.WithAuthz(authz.ModeEnforce),
 		testkit.WithConfig(func(c *config.Config) { c.IDMode = nid.Random }),
 	)
+	return inst, dnsMod
 }
 
 // sandbox is one isolated tenant with a single project and its own SDK.

@@ -202,7 +202,7 @@ func checkIsolation(t *testing.T, k kind, a, b sandbox) {
 	}
 
 	// 4. B's creating operation is invisible to A.
-	wantCode(t, k.name+": A GetOperation(B's operation)", k.getOperation(ctx, a, resB.opID), codes.NotFound, codes.PermissionDenied)
+	wantCode(t, k.name+": A GetOperation(B's operation)", k.getOperation(ctx, a, resB.opID), codes.NotFound)
 	if err := k.getOperation(ctx, b, resB.opID); err != nil {
 		t.Errorf("%s: B GetOperation(own operation) = %v", k.name, err)
 	}
