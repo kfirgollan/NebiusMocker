@@ -220,7 +220,7 @@ func (s *EndpointService) newEndpoint(ctx context.Context, cmd CreateEndpointCmd
 	if parentID == "" {
 		return nil, errs.BadRequest(errs.Violation{Field: "metadata.parent_id", Message: "required"})
 	}
-	if err := s.checkRef(ctx, "metadata.parent_id", parentID, kindProject); err != nil {
+	if err := s.checkRef(ctx, "metadata.parent_id", parentID, kindProject, ""); err != nil {
 		return nil, err
 	}
 	spec := proto.CloneOf(cmd.Spec)
@@ -233,7 +233,7 @@ func (s *EndpointService) newEndpoint(ctx context.Context, cmd CreateEndpointCmd
 	}
 	// Reads return the saved platform and preset of a selector-based endpoint.
 	spec.Platform, spec.Preset = hw.platform.Name, hw.preset.Name
-	if err := s.resolveRefs(ctx, spec); err != nil {
+	if err := s.resolveRefs(ctx, parentID, spec); err != nil {
 		return nil, err
 	}
 	id, err := s.ids.New(KindEndpoint)

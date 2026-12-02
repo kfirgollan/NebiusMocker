@@ -42,7 +42,7 @@ func newInvFixture(t *testing.T, opts ...invOpt) *invFixture {
 	f.addBucket(t.Context(), invSrc, storagepb.BucketStatus_ACTIVE, storagepb.BucketStatus_REGULAR)
 	f.addBucket(t.Context(), invDst, storagepb.BucketStatus_ACTIVE, storagepb.BucketStatus_REGULAR)
 	f.addBucket(t.Context(), invFS, storagepb.BucketStatus_ACTIVE, storagepb.BucketStatus_FILESYSTEM)
-	d := domain.InventoryDeps{Repo: f.repo, Buckets: f.buckets, Writer: f.writer, Ops: inlineOps{}, IDs: &seqIDs{}, Clock: f.clk}
+	d := domain.InventoryDeps{Repo: f.repo, Buckets: f.buckets, Writer: f.writer, Ops: inlineOps{}, IDs: &seqIDs{}, Clock: f.clk, Tenants: fakeTenants{f.buckets}}
 	for _, o := range opts {
 		o(&d)
 	}
@@ -650,7 +650,7 @@ func TestInventoryRunPermissionOfCreator(t *testing.T) {
 			// The creator loses the grant; a fresh service with the mode under test runs the sweep.
 			svc, err := domain.NewInventoryService(domain.InventoryDeps{
 				Repo: f.repo, Buckets: f.buckets, Writer: f.writer, Ops: inlineOps{}, IDs: &seqIDs{}, Clock: f.clk,
-				Access: invChecker{allow: map[string]bool{}}, Mode: tc.mode,
+				Access: invChecker{allow: map[string]bool{}}, Mode: tc.mode, Tenants: fakeTenants{f.buckets},
 			})
 			if err != nil {
 				t.Fatal(err)

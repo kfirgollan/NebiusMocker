@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -135,6 +136,8 @@ func (f *fakeRepo) count() int {
 type fakeHierarchy struct {
 	kinds map[string]bool
 	ids   map[string]bool
+	// tenants maps an ID to its tenant; IDs not listed belong to "tenant-a".
+	tenants map[string]string
 }
 
 func (h *fakeHierarchy) HasKind(kind string) bool { return h.kinds[kind] }
@@ -144,6 +147,18 @@ func (h *fakeHierarchy) Parent(_ context.Context, id string) (string, error) {
 		return "", errs.NotFound(id)
 	}
 	return "", nil
+}
+
+// Root returns the tenant of id. The request's project is not registered in
+// most tests, so project IDs resolve to the default tenant too.
+func (h *fakeHierarchy) Root(_ context.Context, id string) (string, error) {
+	if t, ok := h.tenants[id]; ok {
+		return t, nil
+	}
+	if !h.ids[id] && !strings.HasPrefix(id, "project-") {
+		return "", errs.NotFound(id)
+	}
+	return "tenant-a", nil
 }
 
 // fakePayloads is a peer.SecretPayloads over a fixed set of secrets.
@@ -287,6 +302,7 @@ type opts struct {
 	ids     []string // IDs that exist in the hierarchy
 	secrets peer.SecretPayloads
 	deny    []string // resource IDs the caller may not read payloads of
+	foreign []string // IDs that live in another tenant than the default one
 }
 
 // harness is a service with its fakes.
@@ -300,12 +316,15 @@ type harness struct {
 
 func newService(t *testing.T, o opts) *harness {
 	t.Helper()
-	hier := &fakeHierarchy{kinds: map[string]bool{}, ids: map[string]bool{}}
+	hier := &fakeHierarchy{kinds: map[string]bool{}, ids: map[string]bool{}, tenants: map[string]string{}}
 	for _, k := range o.kinds {
 		hier.kinds[k] = true
 	}
 	for _, id := range o.ids {
 		hier.ids[id] = true
+	}
+	for _, id := range o.foreign {
+		hier.tenants[id] = "tenant-b"
 	}
 	h := &harness{repo: newFakeRepo(), ops: &fakeOps{}, secrets: &fakeSecrets{sp: o.secrets}, perms: &fakePerms{deny: map[string]bool{}}}
 	for _, id := range o.deny {

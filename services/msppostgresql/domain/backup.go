@@ -11,6 +11,7 @@ import (
 
 	pgpb "github.com/nebius/gosdk/proto/nebius/msp/postgresql/v1alpha1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
 	"github.com/kfirgollan/NebiusMocker/pkg/reqctx"
@@ -331,6 +332,15 @@ func (s *Service) RestoreCluster(ctx context.Context, cmd RestoreClusterCmd) (*o
 func (s *Service) checkRestoreSource(ctx context.Context, cmd RestoreClusterCmd) (*RestoreSource, error) {
 	rec, err := s.d.Backups.Get(ctx, cmd.SourceClusterID, cmd.BackupID)
 	if err != nil {
+		return nil, err
+	}
+	// The source cluster may be deleted, so the backup's own project decides
+	// the tenant. A backup of another tenant is a missing backup, whatever
+	// its state or spec.
+	if err := authz.RequireSameTenant(ctx, s.d.Hierarchy, rec.ProjectID, cmd.Metadata.GetParentId()); err != nil {
+		if errs.IsKind(err, errs.KindNotFound) {
+			return nil, errs.NotFound(cmd.BackupID)
+		}
 		return nil, err
 	}
 	if !rec.Done {

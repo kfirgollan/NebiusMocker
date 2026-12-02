@@ -151,6 +151,8 @@ type QuotaGate interface {
 type Hierarchy interface {
 	// Parent returns the parent ID of a resource, or errs.NotFound.
 	Parent(ctx context.Context, id string) (string, error)
+	// Root returns the tenant of a resource, or errs.NotFound.
+	Root(ctx context.Context, id string) (string, error)
 }
 
 // Peers finds the capabilities of other areas at call time; ok is false

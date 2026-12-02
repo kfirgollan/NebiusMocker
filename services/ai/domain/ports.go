@@ -69,6 +69,8 @@ type Hierarchy interface {
 	HasKind(kind string) bool
 	// Parent returns the parent of id, or errs.NotFound if it does not exist.
 	Parent(ctx context.Context, id string) (string, error)
+	// Root returns the tenant of id, or errs.NotFound if it does not exist.
+	Root(ctx context.Context, id string) (string, error)
 }
 
 // SecretSource finds the MysteryBox payload capability, when the mysterybox

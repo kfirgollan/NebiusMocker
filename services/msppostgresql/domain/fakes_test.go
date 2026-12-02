@@ -304,6 +304,20 @@ func (fakeHierarchy) Parent(_ context.Context, id string) (string, error) {
 	return "tenant-e00mock000000000default", nil
 }
 
+// foreignProjectID is a project of another tenant than the configured one.
+const foreignProjectID = "project-e00foreign000000001"
+
+// Root puts every known project in one tenant, except foreignProjectID.
+func (fakeHierarchy) Root(_ context.Context, id string) (string, error) {
+	switch id {
+	case projectID, otherProjectID:
+		return "tenant-a", nil
+	case foreignProjectID:
+		return "tenant-b", nil
+	}
+	return "", errs.NotFound(id)
+}
+
 // backend is the mock backend that records its calls and can fail.
 type backend struct {
 	*mock.Backend

@@ -53,6 +53,9 @@ type InventoryDeps struct {
 	// the source (PermObjectWrite); a nil Access skips the check.
 	Access AccessChecker
 	Mode   authz.Mode
+	// Tenants resolves the tenant of a bucket: a destination in another
+	// tenant is answered like a missing one.
+	Tenants authz.RootResolver
 	// Log receives audit-mode warnings and report failures; nil discards them.
 	Log *slog.Logger
 }
@@ -68,17 +71,18 @@ type InventoryService struct {
 	clk     clock.Clock
 	access  AccessChecker
 	mode    authz.Mode
+	tenants authz.RootResolver
 	log     *slog.Logger
 }
 
 // NewInventoryService wires an InventoryService.
 func NewInventoryService(d InventoryDeps) (*InventoryService, error) {
-	if d.Repo == nil || d.Buckets == nil || d.Writer == nil || d.Ops == nil || d.IDs == nil || d.Clock == nil {
+	if d.Repo == nil || d.Buckets == nil || d.Writer == nil || d.Ops == nil || d.IDs == nil || d.Clock == nil || d.Tenants == nil {
 		return nil, errors.New("storage: inventory service dependencies must not be nil")
 	}
 	return &InventoryService{
 		repo: d.Repo, buckets: d.Buckets, writer: d.Writer, ops: d.Ops, ids: d.IDs, clk: d.Clock,
-		access: d.Access, mode: d.Mode, log: cmp.Or(d.Log, slog.New(slog.DiscardHandler)),
+		access: d.Access, mode: d.Mode, tenants: d.Tenants, log: cmp.Or(d.Log, slog.New(slog.DiscardHandler)),
 	}, nil
 }
 
@@ -293,7 +297,7 @@ func (s *InventoryService) validateInventorySpec(ctx context.Context, sourceID s
 		seen[f] = true
 	}
 	dest := spec.GetDestinationBucketId()
-	problem := s.destinationProblem(ctx, dest)
+	problem := s.destinationProblem(ctx, sourceID, dest)
 	if problem != "" && (before == nil || before.GetDestinationBucketId() != dest) {
 		add("spec.destination_bucket_id", problem)
 	}
@@ -307,12 +311,21 @@ func (s *InventoryService) validateInventorySpec(ctx context.Context, sourceID s
 }
 
 // destinationProblem explains why id is not a usable destination, or "".
-func (s *InventoryService) destinationProblem(ctx context.Context, id string) string {
+// A bucket of another tenant is reported exactly like a missing one, before
+// its state or type is looked at.
+func (s *InventoryService) destinationProblem(ctx context.Context, sourceID, id string) string {
 	if id == "" {
 		return "required"
 	}
 	if kindOf(id) != KindBucket {
 		return "must be a bucket ID"
+	}
+	terr := authz.RequireSameTenant(ctx, s.tenants, id, sourceID)
+	if errs.IsKind(terr, errs.KindNotFound) {
+		return "bucket " + id + " not found"
+	}
+	if terr != nil {
+		return "bucket " + id + " cannot be read: " + terr.Error()
 	}
 	b, err := s.buckets.Get(ctx, id)
 	switch {

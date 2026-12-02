@@ -39,3 +39,15 @@ func peerBucket(b *storagepb.Bucket) peer.Bucket {
 	md := b.GetMetadata()
 	return peer.Bucket{ID: md.GetId(), ProjectID: md.GetParentId(), Name: md.GetName()}
 }
+
+var _ peer.BucketOwners = (*BucketService)(nil)
+
+// BucketOwner implements peer.BucketOwners: the bucket with the global name,
+// in any project and state, else errs.NotFound.
+func (s *BucketService) BucketOwner(ctx context.Context, name string) (peer.Bucket, error) {
+	b, err := s.buckets.GetByBucketName(ctx, name)
+	if err != nil {
+		return peer.Bucket{}, err
+	}
+	return peerBucket(b), nil
+}

@@ -14,6 +14,7 @@ import (
 	mlflowpb "github.com/nebius/gosdk/proto/nebius/msp/mlflow/v1alpha1"
 	mspv1alpha1pb "github.com/nebius/gosdk/proto/nebius/msp/v1alpha1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/config"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
@@ -193,6 +194,9 @@ func (s *Service) checkSpec(ctx context.Context, projectID string, spec *mlflowp
 // project.
 func (s *Service) checkServiceAccount(ctx context.Context, projectID, saID string) error {
 	const field = "spec.service_account_id"
+	if err := authz.RequireSameTenant(ctx, s.d.Hierarchy, saID, projectID); err != nil {
+		return fmt.Errorf("%s: %w", field, err)
+	}
 	parent, err := s.d.Hierarchy.Parent(ctx, saID)
 	if err != nil {
 		return fmt.Errorf("%s: %w", field, err)
@@ -241,6 +245,9 @@ func (s *Service) resolveNetwork(ctx context.Context, projectID, networkID strin
 			return "", err
 		}
 		return sn.NetworkID, nil
+	}
+	if err := authz.RequireSameTenant(ctx, s.d.Hierarchy, networkID, projectID); err != nil {
+		return "", fmt.Errorf("%s: %w", field, err)
 	}
 	n, err := nets.Network(ctx, networkID)
 	if err != nil {

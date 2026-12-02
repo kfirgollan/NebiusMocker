@@ -12,6 +12,7 @@ import (
 	storagepb "github.com/nebius/gosdk/proto/nebius/storage/v1"
 	storagev1alpha1pb "github.com/nebius/gosdk/proto/nebius/storage/v1alpha1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 )
 
@@ -360,14 +361,22 @@ func (s *TransferService) checkBuckets(ctx context.Context, rec *TransferRecord)
 	default:
 		return nil
 	}
+	project := rec.Metadata().GetParentId()
+	missing := errs.BadRequest(errs.Violation{Field: field, Message: fmt.Sprintf("bucket %q does not exist", bucket)})
 	b, err := s.buckets.GetByBucketName(ctx, bucket)
 	if errs.IsKind(err, errs.KindNotFound) {
-		return errs.BadRequest(errs.Violation{Field: field, Message: fmt.Sprintf("bucket %q does not exist", bucket)})
+		return missing
 	}
 	if err != nil {
 		return fmt.Errorf("look up bucket %s: %w", bucket, err)
 	}
-	project := rec.Metadata().GetParentId()
+	// Bucket names are global: a bucket of another tenant answers like a
+	// missing one, before its project or state is looked at.
+	if terr := authz.RequireSameTenant(ctx, s.tenants, b.GetMetadata().GetId(), project); errs.IsKind(terr, errs.KindNotFound) {
+		return missing
+	} else if terr != nil {
+		return fmt.Errorf("check tenant of bucket %s: %w", bucket, terr)
+	}
 	if b.GetMetadata().GetParentId() != project {
 		return errs.BadRequest(errs.Violation{Field: field, Message: fmt.Sprintf(
 			"bucket %q is not in project %s; create the transfer in the project of the bucket", bucket, project)})

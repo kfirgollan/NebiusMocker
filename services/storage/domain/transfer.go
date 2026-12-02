@@ -20,6 +20,7 @@ import (
 	storagepb "github.com/nebius/gosdk/proto/nebius/storage/v1"
 	storagev1alpha1pb "github.com/nebius/gosdk/proto/nebius/storage/v1alpha1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/clock"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
@@ -45,10 +46,13 @@ type TransferDeps struct {
 	Repo      TransferRepository
 	Buckets   BucketRepository
 	Hierarchy Hierarchy
-	Ops       Operations
-	IDs       IDGenerator
-	Clock     clock.Clock
-	Quota     QuotaGate
+	// Tenants resolves the tenant of a bucket: a Nebius bucket of another
+	// tenant is answered like a missing one.
+	Tenants authz.RootResolver
+	Ops     Operations
+	IDs     IDGenerator
+	Clock   clock.Clock
+	Quota   QuotaGate
 	// Region is the only Nebius region the mocker serves (e.g. "eu-north1").
 	Region string
 	// Engine runs iterations (a *TransferEngine).
@@ -66,6 +70,7 @@ type TransferService struct {
 	repo        TransferRepository
 	buckets     BucketRepository
 	parents     Hierarchy
+	tenants     authz.RootResolver
 	ops         Operations
 	ids         IDGenerator
 	clk         clock.Clock
@@ -95,7 +100,7 @@ type runningIteration struct {
 
 // NewTransferService wires a TransferService.
 func NewTransferService(d TransferDeps) (*TransferService, error) {
-	if d.Repo == nil || d.Buckets == nil || d.Hierarchy == nil || d.Ops == nil || d.IDs == nil || d.Clock == nil || d.Quota == nil || d.Engine == nil {
+	if d.Repo == nil || d.Buckets == nil || d.Hierarchy == nil || d.Tenants == nil || d.Ops == nil || d.IDs == nil || d.Clock == nil || d.Quota == nil || d.Engine == nil {
 		return nil, errors.New("storage: transfer service dependencies must not be nil")
 	}
 	if d.Region == "" {
@@ -105,7 +110,7 @@ func NewTransferService(d TransferDeps) (*TransferService, error) {
 		return nil, fmt.Errorf("storage: transfer MaxParallel must not be negative, got %d", d.MaxParallel)
 	}
 	return &TransferService{
-		repo: d.Repo, buckets: d.Buckets, parents: d.Hierarchy, ops: d.Ops, ids: d.IDs, clk: d.Clock, quota: d.Quota,
+		repo: d.Repo, buckets: d.Buckets, parents: d.Hierarchy, tenants: d.Tenants, ops: d.Ops, ids: d.IDs, clk: d.Clock, quota: d.Quota,
 		region: d.Region, engine: d.Engine, log: cmp.Or(d.Log, slog.New(slog.DiscardHandler)),
 		maxParallel: cmp.Or(d.MaxParallel, defaultMaxParallel),
 		running:     map[string]*runningIteration{},

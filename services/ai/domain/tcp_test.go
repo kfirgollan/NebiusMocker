@@ -191,7 +191,7 @@ func TestCreateRequiresPayloadRead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fp := payloads()
-			h := newService(t, opts{kinds: tt.kinds, secrets: fp, deny: tt.deny})
+			h := newService(t, opts{kinds: tt.kinds, ids: []string{"mbsec-1"}, secrets: fp, deny: tt.deny})
 			_, err := h.svc.Create(t.Context(), createCmd("ep", tt.spec))
 			if got := errs.KindOf(err); got != tt.wantKind {
 				t.Fatalf("Create kind = %v, want %v (err: %v)", got, tt.wantKind, err)

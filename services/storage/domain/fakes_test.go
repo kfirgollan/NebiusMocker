@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"google.golang.org/protobuf/proto"
@@ -176,6 +177,27 @@ func (fakeHierarchy) Parent(_ context.Context, id string) (string, error) {
 		return "", errs.NotFound(id)
 	}
 	return "tenant-e00test0000000000001", nil
+}
+
+// foreignProjectID belongs to another tenant than projectID.
+const foreignProjectID = "project-e00foreign000000001"
+
+// fakeTenants resolves a bucket to the tenant of its project: every project is
+// in "tenant-a" except foreignProjectID.
+type fakeTenants struct{ buckets *fakeBuckets }
+
+func (f fakeTenants) Root(ctx context.Context, id string) (string, error) {
+	if strings.HasPrefix(id, "storagebucket-") {
+		b, err := f.buckets.Get(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		id = b.GetMetadata().GetParentId()
+	}
+	if id == foreignProjectID {
+		return "tenant-b", nil
+	}
+	return "tenant-a", nil
 }
 
 // inlineOps runs Prepare and Work immediately, like a zero-delay engine.

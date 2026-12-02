@@ -7,6 +7,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -128,10 +129,7 @@ func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps moc
 		return b.GetMetadata().GetParentId(), err
 	})
 	api.RegisterAuthzRules(deps.Rules)
-	if err := peer.Provide[peer.BucketResolver](deps.Peers, peer.BucketResolverKey, svc); err != nil {
-		return fmt.Errorf("storage: %w", err)
-	}
-	if err := peer.Provide[peer.Buckets](deps.Peers, peer.BucketsKey, svc); err != nil {
+	if err := provideBuckets(deps.Peers, svc); err != nil {
 		return fmt.Errorf("storage: %w", err)
 	}
 	storagepb.RegisterBucketServiceServer(reg, api.NewBucketHandler(svc))
@@ -144,7 +142,7 @@ func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps moc
 	readLog := dal.NewAccessLogRepo(deps.Store)
 	invs, err := domain.NewInventoryService(domain.InventoryDeps{
 		Repo: invRepo, Buckets: buckets, Writer: domain.NewReportWriter(domain.ReportWriterDeps{Store: reports, Access: readLog}),
-		Ops: deps.Ops, IDs: deps.IDs, Clock: deps.Clock, Access: deps.Authz, Mode: deps.Config.Authz, Log: deps.Log,
+		Ops: deps.Ops, IDs: deps.IDs, Clock: deps.Clock, Access: deps.Authz, Mode: deps.Config.Authz, Tenants: deps.Authz, Log: deps.Log,
 	})
 	if err != nil {
 		return fmt.Errorf("storage: %w", err)
@@ -202,7 +200,7 @@ func (m *Module) registerTransfers(reg grpc.ServiceRegistrar, deps mocker.Deps, 
 	}
 	engine := domain.NewTransferEngine(endpoints, dal.NewManagedRepo(deps.Store), deps.Clock, deps.Log)
 	svc, err := domain.NewTransferService(domain.TransferDeps{
-		Repo: repo, Buckets: buckets, Hierarchy: deps.Authz, Ops: deps.Ops, IDs: deps.IDs, Clock: deps.Clock, Quota: peer.QuotaGateFor(deps.Peers),
+		Repo: repo, Buckets: buckets, Hierarchy: deps.Authz, Tenants: deps.Authz, Ops: deps.Ops, IDs: deps.IDs, Clock: deps.Clock, Quota: peer.QuotaGateFor(deps.Peers),
 		Region: deps.Config.Storage.Region, Engine: engine, Log: deps.Log,
 	})
 	if err != nil {
@@ -383,4 +381,13 @@ func (m *Module) sweepInventories(ctx context.Context) {
 	} else if r != (domain.InventoryRunResult{}) {
 		m.log.InfoContext(ctx, "ran inventory reports", "reports", r.Reports, "failures", r.Failures)
 	}
+}
+
+// provideBuckets offers the bucket capabilities other modules use.
+func provideBuckets(dir *peer.Directory, svc *domain.BucketService) error {
+	return errors.Join(
+		peer.Provide[peer.BucketResolver](dir, peer.BucketResolverKey, svc),
+		peer.Provide[peer.Buckets](dir, peer.BucketsKey, svc),
+		peer.Provide[peer.BucketOwners](dir, peer.BucketOwnersKey, svc),
+	)
 }

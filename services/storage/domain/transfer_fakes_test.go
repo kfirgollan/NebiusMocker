@@ -275,6 +275,7 @@ func newTrFixtureGate(t *testing.T, maxParallel int, gate domain.QuotaGate) *trF
 		{"src-bucket", projectID, storagepb.BucketStatus_ACTIVE},
 		{"foreign-bucket", trOtherProj, storagepb.BucketStatus_ACTIVE},
 		{"new-bucket", projectID, storagepb.BucketStatus_CREATING},
+		{"tenant-foreign-bucket", foreignProjectID, storagepb.BucketStatus_ACTIVE},
 	} {
 		f.buckets.items = append(f.buckets.items, &storagepb.Bucket{
 			Metadata: &commonpb.ResourceMetadata{Id: "storagebucket-" + b.name, ParentId: b.parent, Name: b.name},
@@ -282,7 +283,7 @@ func newTrFixtureGate(t *testing.T, maxParallel int, gate domain.QuotaGate) *trF
 		})
 	}
 	svc, err := domain.NewTransferService(domain.TransferDeps{
-		Repo: f.repo, Buckets: f.buckets, Hierarchy: fakeHierarchy{}, Ops: inlineOps{}, IDs: &seqIDs{}, Clock: clk, Quota: gate,
+		Repo: f.repo, Buckets: f.buckets, Hierarchy: fakeHierarchy{}, Tenants: fakeTenants{f.buckets}, Ops: inlineOps{}, IDs: &seqIDs{}, Clock: clk, Quota: gate,
 		Region: trRegion, Engine: f.eng, MaxParallel: maxParallel,
 	})
 	if err != nil {

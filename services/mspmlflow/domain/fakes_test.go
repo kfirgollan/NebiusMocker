@@ -27,6 +27,11 @@ const (
 	otherSAID      = "serviceaccount-e00sa2"
 	defaultNetwork = "vpcnetwork-e00default"
 	otherNetwork   = "vpcnetwork-e00other"
+
+	// Resources of a project in another tenant.
+	foreignProjectID = "project-e00foreign000000001"
+	foreignSAID      = "serviceaccount-e00foreign"
+	foreignNetwork   = "vpcnetwork-e00foreign"
 )
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -165,8 +170,21 @@ func (fakeHierarchy) Parent(_ context.Context, id string) (string, error) {
 		return projectID, nil
 	case otherSAID:
 		return otherProjectID, nil
+	case foreignSAID:
+		return foreignProjectID, nil
 	case otherProjectID:
 		return "tenant-e00mock000000000default", nil
+	}
+	return "", errs.NotFound(id)
+}
+
+// Root puts every resource in one tenant, except the foreign project's.
+func (fakeHierarchy) Root(_ context.Context, id string) (string, error) {
+	switch id {
+	case saID, otherSAID, defaultNetwork, otherNetwork, projectID, otherProjectID:
+		return "tenant-a", nil
+	case foreignSAID, foreignNetwork, foreignProjectID:
+		return "tenant-b", nil
 	}
 	return "", errs.NotFound(id)
 }
@@ -259,6 +277,8 @@ func (f *fakeNetworks) Network(_ context.Context, id string) (peer.Network, erro
 		return peer.Network{ID: id, ProjectID: projectID}, nil
 	case otherNetwork:
 		return peer.Network{ID: id, ProjectID: otherProjectID}, nil
+	case foreignNetwork:
+		return peer.Network{ID: id, ProjectID: foreignProjectID}, nil
 	}
 	return peer.Network{}, errs.NotFound(id)
 }
@@ -266,7 +286,7 @@ func (f *fakeNetworks) Network(_ context.Context, id string) (peer.Network, erro
 func (f *fakeNetworks) Bind(_ context.Context, networkID, userID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if networkID != defaultNetwork && networkID != otherNetwork {
+	if networkID != defaultNetwork && networkID != otherNetwork && networkID != foreignNetwork {
 		return errs.NotFound(networkID)
 	}
 	if f.bound == nil {
