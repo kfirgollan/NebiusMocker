@@ -416,7 +416,7 @@ func TestFindZone(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			zd, ok, err := e.svc.FindZone(t.Context(), tt.query)
+			zd, ok, err := e.svc.FindZone(t.Context(), tt.query, "")
 			if err != nil {
 				t.Fatalf("FindZone(%q): %v", tt.query, err)
 			}

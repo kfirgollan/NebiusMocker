@@ -19,16 +19,21 @@ type ZoneData struct {
 // with the longest matching domain name answers"). ok is false when no zone
 // covers the name.
 //
-// The mock's responder is not inside any network, so it serves the zones of
-// every network. When zones of several networks share the domain name, the
-// oldest one answers (see docs/services/dns.md).
-func (s *Service) FindZone(ctx context.Context, name string) (ZoneData, bool, error) {
+// A non-empty networkID is a per-network view: only zones bound to that
+// network (spec.vpc.primary_network_id) are candidates, as for a VM in it.
+// With "" the zones of every network are candidates, and when zones of several
+// networks share the domain name the oldest one answers (see
+// docs/services/dns.md).
+func (s *Service) FindZone(ctx context.Context, name, networkID string) (ZoneData, bool, error) {
 	all, err := s.zones.All(ctx)
 	if err != nil {
 		return ZoneData{}, false, err
 	}
 	var best *dnspb.Zone
 	for _, z := range all {
+		if networkID != "" && z.GetSpec().GetVpc().GetPrimaryNetworkId() != networkID {
+			continue
+		}
 		d := z.GetSpec().GetDomainName()
 		if name != d && !strings.HasSuffix(name, "."+d) {
 			continue

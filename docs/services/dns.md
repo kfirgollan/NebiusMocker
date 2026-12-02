@@ -80,8 +80,25 @@ dig @127.0.0.1 -p 4653 www.my.example.
   authority section (TTL `min(3600, negative TTL)`). It truncates UDP answers that do not fit (use TCP or EDNS0).
 - It does not recurse: a name outside every zone gets `REFUSED`. On Nebius, the network resolver forwards those
   upstream.
-- It is not inside a network, so it serves the zones of **every** network. When zones of several networks share a
-  domain name, the oldest zone answers *(mock)*.
+- Without a view it serves the zones of **every** network; when zones of several networks share a domain name, the
+  oldest zone answers *(mock)*.
+- To resolve as a VM in network N would (only N's zones, as on Nebius), select the view with EDNS0 local option
+  `65001` whose data is the network ID *(mock)*. Names that network has no zone for get `REFUSED`; an empty option or
+  data that is not a `vpcnetwork-...` ID gets `FORMERR`:
+
+  ```bash
+  dig @127.0.0.1 -p 4653 +ednsopt=65001:$(printf %s "$NETWORK_ID" | xxd -p) www.my.example.
+  ```
+
+  ```go
+  m := new(dns.Msg) // github.com/miekg/dns
+  m.SetQuestion("www.my.example.", dns.TypeA)
+  m.SetEdns0(4096, false)
+  opt := m.IsEdns0()
+  opt.Option = append(opt.Option, &dns.EDNS0_LOCAL{Code: 65001, Data: []byte(networkID)})
+  ```
+
+  Sandboxes (tenants) sharing one mocker must use the view to be isolated from each other's zones.
 - `NEBIUS_MOCKER_DNS_LISTEN` sets the address (UDP and TCP on the same port); `off` disables it.
 
 ## Overview

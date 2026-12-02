@@ -23,9 +23,19 @@ import (
 	"github.com/kfirgollan/NebiusMocker/services/dns/domain"
 )
 
+// NetworkViewOption is the EDNS0 local option code (RFC 6891 local/experimental
+// range) with which a client selects the view of one VPC network: its data is
+// the network ID as ASCII, e.g. "vpcnetwork-e00...". With it the responder
+// answers as the network resolver would for a VM in that network, from that
+// network's zones only; without it, from the zones of every network.
+const NetworkViewOption = 65001
+
+const networkIDPrefix = "vpcnetwork-"
+
 // Source finds the zone authoritative for a name (satisfied by *domain.Service).
+// A non-empty networkID restricts the search to that network's zones.
 type Source interface {
-	FindZone(ctx context.Context, name string) (domain.ZoneData, bool, error)
+	FindZone(ctx context.Context, name, networkID string) (domain.ZoneData, bool, error)
 }
 
 // Server serves DNS over UDP and TCP on one address.
@@ -189,8 +199,14 @@ func (s *Server) answer(ctx context.Context, req *dns.Msg) *dns.Msg {
 		m.Rcode = dns.RcodeRefused
 		return m
 	}
+	view, err := networkView(req)
+	if err != nil {
+		s.log.DebugContext(ctx, "dns: bad network view", "error", err)
+		m.Rcode = dns.RcodeFormatError
+		return m
+	}
 	name := strings.ToLower(dns.Fqdn(q.Name))
-	zd, ok, err := s.src.FindZone(ctx, name)
+	zd, ok, err := s.src.FindZone(ctx, name, view)
 	switch {
 	case err != nil:
 		s.log.WarnContext(ctx, "dns: find zone", "name", name, "error", err)
@@ -217,6 +233,30 @@ func (s *Server) answer(ctx context.Context, req *dns.Msg) *dns.Msg {
 		m.Ns = z.negative() // NODATA
 	}
 	return m
+}
+
+// errBadNetworkView is a NetworkViewOption that does not carry a network ID.
+var errBadNetworkView = errors.New("network view option must carry a vpcnetwork-... ID")
+
+// networkView returns the network ID the client selected with
+// NetworkViewOption, or "" when it sent none.
+func networkView(req *dns.Msg) (string, error) {
+	opt := req.IsEdns0()
+	if opt == nil {
+		return "", nil
+	}
+	for _, o := range opt.Option {
+		local, ok := o.(*dns.EDNS0_LOCAL)
+		if !ok || local.Code != NetworkViewOption {
+			continue
+		}
+		id := string(local.Data)
+		if !strings.HasPrefix(id, networkIDPrefix) {
+			return "", errBadNetworkView
+		}
+		return id, nil
+	}
+	return "", nil
 }
 
 // zone is a zone's records parsed for serving.

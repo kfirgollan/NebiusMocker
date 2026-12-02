@@ -30,10 +30,13 @@ const zoneDomain = "my.example."
 type fakeSource struct {
 	mu   sync.Mutex
 	zone domain.ZoneData
-	err  error
+	// views are the zones of one network each; a query with a network ID
+	// sees only that network's zone, one without sees zone.
+	views map[string]domain.ZoneData
+	err   error
 }
 
-func (f *fakeSource) FindZone(_ context.Context, name string) (domain.ZoneData, bool, error) {
+func (f *fakeSource) FindZone(_ context.Context, name, networkID string) (domain.ZoneData, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -41,6 +44,10 @@ func (f *fakeSource) FindZone(_ context.Context, name string) (domain.ZoneData, 
 	}
 	if name != zoneDomain && !strings.HasSuffix(name, "."+zoneDomain) {
 		return domain.ZoneData{}, false, nil
+	}
+	if networkID != "" && f.views != nil {
+		zd, ok := f.views[networkID]
+		return zd, ok, nil
 	}
 	return f.zone, true, nil
 }
