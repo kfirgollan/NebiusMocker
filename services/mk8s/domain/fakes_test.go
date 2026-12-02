@@ -31,6 +31,10 @@ const (
 	sameNetSubnet  = "vpcsubnet-e00second"
 	otherNetSubnet = "vpcsubnet-e00othernet"
 	foreignSubnet  = "vpcsubnet-e00foreign"
+	// strangerProject lives in another tenant than projectID; its subnet must
+	// be as invisible to this tenant as a missing one.
+	strangerProject = "project-e00stranger"
+	strangerSubnet  = "vpcsubnet-e00stranger"
 )
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -195,6 +199,7 @@ func newFakeVPC() *fakeVPC {
 			sameNetSubnet:  sn(sameNetSubnet, projectID, defaultNetwork),
 			otherNetSubnet: sn(otherNetSubnet, projectID, "vpcnetwork-e00other"),
 			foreignSubnet:  sn(foreignSubnet, otherProjectID, "vpcnetwork-e00foreign"),
+			strangerSubnet: sn(strangerSubnet, strangerProject, defaultNetwork),
 		},
 		bound: map[string]bool{},
 	}
@@ -404,14 +409,33 @@ func (q *fakeQuota) claimsWith(name string) []peer.QuotaClaim {
 	return slices.DeleteFunc(slices.Clone(q.claims), func(c peer.QuotaClaim) bool { _, ok := c.Amounts[name]; return !ok })
 }
 
-// fakeHierarchy knows one project besides the configured one.
-type fakeHierarchy struct{}
+// fakeHierarchy knows one project besides the configured one. Root places the
+// projects of this tenant (projectID, otherProjectID) apart from strangerProject.
+type fakeHierarchy struct{ vpc *fakeVPC }
+
+const (
+	defaultTenant  = "tenant-e00mock000000000default"
+	strangerTenant = "tenant-e00stranger"
+)
 
 func (fakeHierarchy) Parent(_ context.Context, id string) (string, error) {
 	if id != otherProjectID {
 		return "", errs.NotFound(id)
 	}
-	return "tenant-e00mock000000000default", nil
+	return defaultTenant, nil
+}
+
+func (h fakeHierarchy) Root(ctx context.Context, id string) (string, error) {
+	if sn, err := h.vpc.Subnet(ctx, id); err == nil {
+		id = sn.ProjectID
+	}
+	switch id {
+	case projectID, otherProjectID:
+		return defaultTenant, nil
+	case strangerProject:
+		return strangerTenant, nil
+	}
+	return "", errs.NotFound(id)
 }
 
 // backend is the mock backend with switches: a failing control plane, nodes
@@ -518,7 +542,7 @@ func newEnv(t *testing.T, versions ...string) *env {
 	}
 	e.svc, err = domain.New(domain.Deps{
 		Clusters: e.clusters, NodeGroups: e.groups, Bindings: &fakeBindings{}, Backend: e.backend,
-		Peers: fakePeers{compute: e.compute, vpc: e.vpc, releases: e.releases}, Hierarchy: fakeHierarchy{}, Quota: e.quota,
+		Peers: fakePeers{compute: e.compute, vpc: e.vpc, releases: e.releases}, Hierarchy: fakeHierarchy{vpc: e.vpc}, Quota: e.quota,
 		Ops: inlineOps{}, IDs: ids, Clock: clock.NewManual(t0),
 		Config: domain.Config{ProjectID: projectID, Versions: versions},
 	})

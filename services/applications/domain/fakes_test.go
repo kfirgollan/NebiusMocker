@@ -24,7 +24,11 @@ const (
 	runningID      = "mk8scluster-e00test000000000001"
 	creatingID     = "mk8scluster-e00test000000000002"
 	foreignID      = "mk8scluster-e00test000000000003"
-	missingID      = "mk8scluster-e00test000000000009"
+	// strangerID is a cluster of another tenant: as invisible as a missing one.
+	strangerID      = "mk8scluster-e00test000000000004"
+	strangerProject = "project-e00mock000000000stranger"
+	defaultTenant   = "tenant-e00mock000000000default"
+	missingID       = "mk8scluster-e00test000000000009"
 )
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -101,13 +105,27 @@ func (f fakeClusters) Cluster(_ context.Context, id string) (domain.Cluster, err
 	return c, nil
 }
 
-type fakeHierarchy struct{}
+type fakeHierarchy struct{ clusters fakeClusters }
 
 func (fakeHierarchy) Parent(_ context.Context, id string) (string, error) {
 	if id != otherProjectID {
 		return "", errs.NotFound(id)
 	}
-	return "tenant-e00mock000000000default", nil
+	return defaultTenant, nil
+}
+
+// Root places the projects of one tenant apart from strangerProject.
+func (h fakeHierarchy) Root(_ context.Context, id string) (string, error) {
+	if c, ok := h.clusters[id]; ok {
+		id = c.ProjectID
+	}
+	switch id {
+	case projectID, otherProjectID:
+		return defaultTenant, nil
+	case strangerProject:
+		return "tenant-e00stranger", nil
+	}
+	return "", errs.NotFound(id)
 }
 
 // stagedOps runs Prepare at Submit and keeps Work until finish, so tests can
@@ -148,14 +166,15 @@ func newEnv(t *testing.T) *env {
 		t.Fatalf("nid.NewGenerator: %v", err)
 	}
 	e := &env{releases: &fakeReleases{}, ops: &stagedOps{}}
+	clusters := fakeClusters{
+		runningID:  {ID: runningID, ProjectID: projectID, Running: true},
+		creatingID: {ID: creatingID, ProjectID: projectID},
+		foreignID:  {ID: foreignID, ProjectID: otherProjectID, Running: true},
+		strangerID: {ID: strangerID, ProjectID: strangerProject, Running: true},
+	}
 	e.svc, err = domain.New(domain.Deps{
-		Releases: e.releases,
-		Clusters: fakeClusters{
-			runningID:  {ID: runningID, ProjectID: projectID, Running: true},
-			creatingID: {ID: creatingID, ProjectID: projectID},
-			foreignID:  {ID: foreignID, ProjectID: otherProjectID, Running: true},
-		},
-		Hierarchy: fakeHierarchy{}, Ops: e.ops, IDs: ids, Clock: clock.NewManual(t0),
+		Releases: e.releases, Clusters: clusters,
+		Hierarchy: fakeHierarchy{clusters: clusters}, Ops: e.ops, IDs: ids, Clock: clock.NewManual(t0),
 		Config: domain.Config{ProjectID: projectID, Products: []string{"nebius/mlflow", "nebius/kuberay"}},
 	})
 	if err != nil {

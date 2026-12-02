@@ -79,12 +79,13 @@ func (m *Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps m
 	if err != nil {
 		return fmt.Errorf("vpc: %w", err)
 	}
+	// Kinds first: seeding resolves references through the authz hierarchy.
+	registerKinds(deps, repos)
 	if err := svc.Networks().SeedDefault(ctx, deps.Config.ProjectID); err != nil {
 		return fmt.Errorf("vpc: seed default network: %w", err)
 	}
 	m.svc = svc
 	m.st = deps.Store
-	registerKinds(deps, repos)
 	if err := peer.Provide[peer.QuotaUsageSource](deps.Peers, peer.QuotaUsageKey("vpc"), svc); err != nil {
 		return fmt.Errorf("vpc: %w", err)
 	}

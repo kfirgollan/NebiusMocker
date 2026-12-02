@@ -91,6 +91,7 @@ func TestCreateClusterRejections(t *testing.T) {
 			c.Authentication = &mk8spb.AuthenticationSpec{Oidc: []*mk8spb.OIDCProvider{{Name: "x"}}}
 		}), errs.KindBadRequest, "spec.control_plane.authentication.oidc"},
 		{"subnet of another project", projectID, cp(func(c *mk8spb.ControlPlaneSpec) { c.SubnetId = foreignSubnet }), errs.KindBadRequest, "spec.control_plane.subnet_id"},
+		{"subnet of another tenant", projectID, cp(func(c *mk8spb.ControlPlaneSpec) { c.SubnetId = strangerSubnet }), errs.KindNotFound, ""},
 		{"missing subnet", projectID, cp(func(c *mk8spb.ControlPlaneSpec) { c.SubnetId = "vpcsubnet-e00nope" }), errs.KindNotFound, ""},
 		{"no default subnet", otherProjectID, nil, errs.KindBadRequest, "spec.control_plane.subnet_id"},
 		{"parent is not a project", "tenant-e00x", nil, errs.KindBadRequest, "metadata.parent_id"},
@@ -104,6 +105,11 @@ func TestCreateClusterRejections(t *testing.T) {
 				Metadata: &commonpb.ResourceMetadata{ParentId: tt.parent, Name: "c"}, Spec: tt.spec,
 			})
 			assertErr(t, err, tt.wantKind, tt.wantField)
+			if tt.wantKind == errs.KindNotFound && tt.spec != nil && tt.spec.GetControlPlane().GetSubnetId() != "" {
+				if ee, _ := errors.AsType[*errs.Error](err); ee.ResourceID != tt.spec.GetControlPlane().GetSubnetId() {
+					t.Errorf("NotFound ResourceID = %q, want the referenced subnet %q", ee.ResourceID, tt.spec.GetControlPlane().GetSubnetId())
+				}
+			}
 			if e.clusters.len() != 0 {
 				t.Error("a rejected cluster was stored")
 			}

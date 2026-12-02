@@ -125,10 +125,10 @@ func (c *core) allocationsIn(ctx context.Context, poolID, except string) ([]neti
 }
 
 // loadPools loads pools by ID.
-func (c *core) loadPools(ctx context.Context, field string, poolIDs []string) ([]*vpcpb.Pool, error) {
+func (c *core) loadPools(ctx context.Context, parentID, field string, poolIDs []string) ([]*vpcpb.Pool, error) {
 	out := make([]*vpcpb.Pool, 0, len(poolIDs))
 	for _, id := range poolIDs {
-		p, err := ref(ctx, c.r.Pools, field, id)
+		p, err := refIn(ctx, c, c.r.Pools, field, id, parentID)
 		if err != nil {
 			return nil, err
 		}
@@ -152,7 +152,7 @@ func networkPoolIDs(n *vpcpb.Network, vis vpcpb.IpVisibility) []string {
 
 // networkBlocks returns the usable blocks of a network's pools of one visibility.
 func (c *core) networkBlocks(ctx context.Context, n *vpcpb.Network, vis vpcpb.IpVisibility) ([]block, []*vpcpb.Pool, error) {
-	pools, err := c.loadPools(ctx, "spec.network_id", networkPoolIDs(n, vis))
+	pools, err := c.loadPools(ctx, n.GetMetadata().GetParentId(), "spec.network_id", networkPoolIDs(n, vis))
 	if err != nil {
 		return nil, nil, err
 	}

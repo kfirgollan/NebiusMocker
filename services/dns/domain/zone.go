@@ -11,6 +11,7 @@ import (
 	commonpb "github.com/nebius/gosdk/proto/nebius/common/v1"
 	dnspb "github.com/nebius/gosdk/proto/nebius/dns/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
@@ -231,6 +232,9 @@ func (s *Service) checkNetwork(ctx context.Context, networkID, projectID string)
 	const field = "spec.vpc.primary_network_id"
 	if !strings.HasPrefix(networkID, KindNetwork+"-") {
 		return errs.BadRequest(errs.Violation{Field: field, Message: "must be a VPC network ID"})
+	}
+	if err := authz.RequireSameTenant(ctx, s.hierarchy, networkID, projectID); err != nil {
+		return fmt.Errorf("%s: %w", field, err)
 	}
 	n, err := s.networks.Network(ctx, networkID)
 	if err != nil {

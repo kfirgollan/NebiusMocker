@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,7 @@ func TestCreateZoneValidation(t *testing.T) {
 		{name: "no network", parent: projectID, domain: "my.example.", network: "", wantKind: errs.KindBadRequest},
 		{name: "not a network id", parent: projectID, domain: "my.example.", network: "subnet-e00x", wantKind: errs.KindBadRequest},
 		{name: "network missing", parent: projectID, domain: "my.example.", network: "vpcnetwork-e00missing", wantKind: errs.KindNotFound},
+		{name: "network in another tenant", parent: projectID, domain: "my.example.", network: strangerNetwork, wantKind: errs.KindNotFound},
 		{name: "network in another project", parent: projectID, domain: "my.example.", network: foreignNetwork, wantKind: errs.KindBadRequest},
 	}
 	for _, tt := range tests {
@@ -53,6 +55,9 @@ func TestCreateZoneValidation(t *testing.T) {
 				Metadata: &commonpb.ResourceMetadata{ParentId: tt.parent}, Spec: zoneSpec(tt.domain, tt.network),
 			})
 			wantKind(t, "CreateZone", err, tt.wantKind)
+			if ee, _ := errors.AsType[*errs.Error](err); tt.network == strangerNetwork && (ee == nil || ee.ResourceID != strangerNetwork) {
+				t.Errorf("CreateZone: %v: ResourceID is not the referenced network %s", err, strangerNetwork)
+			}
 			if tt.wantKind != errs.KindUnknown {
 				if len(e.zones.items) != 0 || len(e.networks.bound) != 0 {
 					t.Errorf("failed create left %d zones and %d bindings", len(e.zones.items), len(e.networks.bound))

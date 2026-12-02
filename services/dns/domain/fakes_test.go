@@ -24,6 +24,10 @@ const (
 	networkID      = "vpcnetwork-e00test000000000001"
 	network2ID     = "vpcnetwork-e00test000000000002"
 	foreignNetwork = "vpcnetwork-e00test000000000009"
+	// strangerNetwork is a network of another tenant: as invisible as a missing one.
+	strangerNetwork = "vpcnetwork-e00test000000000010"
+	strangerProject = "project-e00mock000000000stranger"
+	defaultTenant   = "tenant-e00mock000000000default"
 )
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -204,7 +208,7 @@ type fakeNetworks struct {
 
 func newFakeNetworks() *fakeNetworks {
 	return &fakeNetworks{
-		projects: map[string]string{networkID: projectID, network2ID: projectID, foreignNetwork: otherProjectID},
+		projects: map[string]string{networkID: projectID, network2ID: projectID, foreignNetwork: otherProjectID, strangerNetwork: strangerProject},
 		bound:    map[string]bool{},
 	}
 }
@@ -232,14 +236,28 @@ func (f *fakeNetworks) Unbind(_ context.Context, netID, zoneID string) error {
 	return nil
 }
 
-// fakeHierarchy knows exactly one project besides the configured one.
-type fakeHierarchy struct{}
+// fakeHierarchy knows exactly one project besides the configured one. Root
+// places the projects of one tenant apart from strangerProject.
+type fakeHierarchy struct{ networks *fakeNetworks }
 
 func (fakeHierarchy) Parent(_ context.Context, id string) (string, error) {
 	if id != otherProjectID {
 		return "", errs.NotFound(id)
 	}
-	return "tenant-e00mock000000000default", nil
+	return defaultTenant, nil
+}
+
+func (h fakeHierarchy) Root(_ context.Context, id string) (string, error) {
+	if p, ok := h.networks.projects[id]; ok {
+		id = p
+	}
+	switch id {
+	case projectID, otherProjectID:
+		return defaultTenant, nil
+	case strangerProject:
+		return "tenant-e00stranger", nil
+	}
+	return "", errs.NotFound(id)
 }
 
 // inlineOps runs Prepare and Work immediately, like a zero-delay engine.
@@ -279,7 +297,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e := &env{zones: &fakeZones{}, records: &fakeRecords{}, networks: newFakeNetworks(), clk: clock.NewManual(t0), gate: &fakeGate{}}
 	e.svc, err = domain.New(domain.Deps{
-		Zones: e.zones, Records: e.records, Networks: e.networks, Hierarchy: fakeHierarchy{}, Quota: e.gate,
+		Zones: e.zones, Records: e.records, Networks: e.networks, Hierarchy: fakeHierarchy{networks: e.networks}, Quota: e.gate,
 		Ops: inlineOps{}, IDs: ids, Clock: e.clk, Config: domain.Config{ProjectID: projectID},
 	})
 	if err != nil {

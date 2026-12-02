@@ -11,6 +11,7 @@ import (
 	commonpb "github.com/nebius/gosdk/proto/nebius/common/v1"
 	mk8spb "github.com/nebius/gosdk/proto/nebius/mk8s/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
@@ -217,7 +218,12 @@ func (s *Service) checkSubnets(ctx context.Context, c *mk8spb.Cluster, t *mk8spb
 			continue
 		}
 		field := fmt.Sprintf("spec.template.network_interfaces[%d].subnet_id", i)
-		sn, err := n.Subnet(ctx, nic.GetSubnetId())
+		// A subnet of another tenant is a missing one.
+		err := authz.RequireSameTenant(ctx, s.d.Hierarchy, nic.GetSubnetId(), c.GetMetadata().GetParentId())
+		var sn peer.Subnet
+		if err == nil {
+			sn, err = n.Subnet(ctx, nic.GetSubnetId())
+		}
 		switch {
 		case errs.IsKind(err, errs.KindNotFound):
 			return errs.BadRequest(errs.Violation{Field: field, Message: fmt.Sprintf("subnet %s not found", nic.GetSubnetId())})

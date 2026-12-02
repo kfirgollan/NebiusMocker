@@ -232,6 +232,9 @@ type Peers interface {
 type Hierarchy interface {
 	// Parent returns the parent of id, or errs.NotFound if id does not exist.
 	Parent(ctx context.Context, id string) (string, error)
+	// Root returns the tenant of id, or errs.NotFound. References by ID to
+	// other services' resources are checked against it (authz.RequireSameTenant).
+	Root(ctx context.Context, id string) (string, error)
 }
 
 // Operations starts long-running operations (satisfied by *operations.Engine).

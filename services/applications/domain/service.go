@@ -16,6 +16,7 @@ import (
 	applicationsv1alpha1pb "github.com/nebius/gosdk/proto/nebius/applications/v1alpha1"
 	commonpb "github.com/nebius/gosdk/proto/nebius/common/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/clock"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
@@ -314,6 +315,9 @@ func (s *Service) checkParent(ctx context.Context, parentID, field string) error
 func (s *Service) checkCluster(ctx context.Context, clusterID, projectID, field string) (Cluster, error) {
 	if !strings.HasPrefix(clusterID, KindCluster+"-") {
 		return Cluster{}, errs.BadRequest(errs.Violation{Field: field, Message: "must be an mk8s cluster ID"})
+	}
+	if err := authz.RequireSameTenant(ctx, s.hierarchy, clusterID, projectID); err != nil {
+		return Cluster{}, fmt.Errorf("%s: %w", field, err)
 	}
 	c, err := s.clusters.Cluster(ctx, clusterID)
 	if err != nil {

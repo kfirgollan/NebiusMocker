@@ -116,7 +116,7 @@ func (s *AllocationService) place(ctx context.Context, a *vpcpb.Allocation, req 
 	switch {
 	case req.subnetID != "":
 		var sn *vpcpb.Subnet
-		if sn, err = ref(ctx, s.c.r.Subnets, req.field+".subnet_id", req.subnetID); err != nil {
+		if sn, err = refIn(ctx, s.c, s.c.r.Subnets, req.field+".subnet_id", req.subnetID, parent); err != nil {
 			return nil, err
 		}
 		if err := sameParent(req.field+".subnet_id", parent, sn); err != nil {
@@ -125,13 +125,13 @@ func (s *AllocationService) place(ctx context.Context, a *vpcpb.Allocation, req 
 		blocks, used, err = s.subnetSpace(ctx, sn, req.vis, id)
 		details.SubnetId = req.subnetID
 	case req.poolID != "":
-		blocks, used, err = s.poolSpace(ctx, req.field+".pool_id", req.poolID, req.vis, id)
+		blocks, used, err = s.poolSpace(ctx, parent, req.field+".pool_id", req.poolID, req.vis, id)
 	case req.vis == vpcpb.IpVisibility_PUBLIC:
 		var p *vpcpb.Pool
 		if p, err = s.c.r.Pools.GetByName(ctx, parent, DefaultPublicPoolName); err != nil {
 			return nil, fmt.Errorf("default public pool of %s: %w", parent, err)
 		}
-		blocks, used, err = s.poolSpace(ctx, req.field+".pool_id", p.GetMetadata().GetId(), req.vis, id)
+		blocks, used, err = s.poolSpace(ctx, parent, req.field+".pool_id", p.GetMetadata().GetId(), req.vis, id)
 	default:
 		return nil, errs.BadRequest(errs.Violation{Field: req.field, Message: "one of subnet_id or pool_id is required"})
 	}
@@ -148,8 +148,8 @@ func (s *AllocationService) place(ctx context.Context, a *vpcpb.Allocation, req 
 	return details, nil
 }
 
-func (s *AllocationService) poolSpace(ctx context.Context, field, poolID string, vis vpcpb.IpVisibility, except string) ([]block, []netip.Prefix, error) {
-	p, err := ref(ctx, s.c.r.Pools, field, poolID)
+func (s *AllocationService) poolSpace(ctx context.Context, parentID, field, poolID string, vis vpcpb.IpVisibility, except string) ([]block, []netip.Prefix, error) {
+	p, err := refIn(ctx, s.c, s.c.r.Pools, field, poolID, parentID)
 	if err != nil {
 		return nil, nil, err
 	}

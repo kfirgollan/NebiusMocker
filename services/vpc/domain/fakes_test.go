@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"google.golang.org/protobuf/proto"
@@ -196,12 +197,41 @@ func (s *seqIDs) New(typ string) (string, error) {
 	return fmt.Sprintf("%s-e00test%04d", typ, s.n), nil
 }
 
-// fakeHierarchy knows a fixed set of IDs, all roots.
-type fakeHierarchy struct{ known map[string]bool }
+// fakeHierarchy places projects in tenants (tenants maps project to tenant ID;
+// tenants are roots) and resolves the parent of stored resources.
+type fakeHierarchy struct {
+	tenants map[string]string
+	repos   *Repos
+}
 
-func (h fakeHierarchy) Parent(_ context.Context, id string) (string, error) {
-	if !h.known[id] {
-		return "", errs.NotFound(id)
+// parentOf finds the parent of a stored resource of any kind.
+func (h fakeHierarchy) parentOf(ctx context.Context, id string) (string, bool) {
+	r := h.repos
+	probes := []func() (Resource, error){
+		func() (Resource, error) { return r.Pools.Get(ctx, id) },
+		func() (Resource, error) { return r.Networks.Get(ctx, id) },
+		func() (Resource, error) { return r.Subnets.Get(ctx, id) },
+		func() (Resource, error) { return r.Allocations.Get(ctx, id) },
+		func() (Resource, error) { return r.RouteTables.Get(ctx, id) },
+		func() (Resource, error) { return r.SecurityGroups.Get(ctx, id) },
 	}
-	return "", nil
+	for _, probe := range probes {
+		if res, err := probe(); err == nil {
+			return res.GetMetadata().GetParentId(), true
+		}
+	}
+	return "", false
+}
+
+func (h fakeHierarchy) Parent(ctx context.Context, id string) (string, error) {
+	if t, ok := h.tenants[id]; ok {
+		return t, nil
+	}
+	if strings.HasPrefix(id, "tenant-") {
+		return "", nil
+	}
+	if parent, ok := h.parentOf(ctx, id); ok {
+		return parent, nil
+	}
+	return "", errs.NotFound(id)
 }

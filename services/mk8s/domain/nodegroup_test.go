@@ -180,6 +180,9 @@ func TestCreateNodeGroupRejections(t *testing.T) {
 		{"subnet in another network", edit(func(s *mk8spb.NodeGroupSpec) {
 			s.Template.NetworkInterfaces = []*mk8spb.NetworkInterfaceTemplate{{SubnetId: otherNetSubnet}}
 		}), "spec.template.network_interfaces[0].subnet_id"},
+		{"subnet of another tenant", edit(func(s *mk8spb.NodeGroupSpec) {
+			s.Template.NetworkInterfaces = []*mk8spb.NetworkInterfaceTemplate{{SubnetId: strangerSubnet}}
+		}), "spec.template.network_interfaces[0].subnet_id"},
 		{"missing subnet", edit(func(s *mk8spb.NodeGroupSpec) {
 			s.Template.NetworkInterfaces = []*mk8spb.NetworkInterfaceTemplate{{SubnetId: "vpcsubnet-e00nope"}}
 		}), "spec.template.network_interfaces[0].subnet_id"},
@@ -195,6 +198,26 @@ func TestCreateNodeGroupRejections(t *testing.T) {
 				t.Error("a rejected node group left state behind")
 			}
 		})
+	}
+}
+
+// A node subnet of another tenant is answered exactly like a missing one.
+func TestCreateNodeGroupSubnetOfAnotherTenant(t *testing.T) {
+	t.Parallel()
+	msgFor := func(subnetID string) string {
+		e := newEnv(t)
+		c := e.createCluster(t, "c", "")
+		spec := fixedSpec(1)
+		spec.Template.NetworkInterfaces = []*mk8spb.NetworkInterfaceTemplate{{SubnetId: subnetID}}
+		_, err := e.createGroup(t.Context(), c.GetMetadata().GetId(), "g", spec)
+		assertErr(t, err, errs.KindBadRequest, "spec.template.network_interfaces[0].subnet_id")
+		if e.groups.len() != 0 {
+			t.Error("a rejected node group was stored")
+		}
+		return strings.ReplaceAll(err.Error(), subnetID, "<id>")
+	}
+	if got, want := msgFor(strangerSubnet), msgFor("vpcsubnet-e00nope"); got != want {
+		t.Errorf("subnet of another tenant: %q, want the missing-subnet answer %q", got, want)
 	}
 }
 

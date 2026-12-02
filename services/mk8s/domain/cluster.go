@@ -14,6 +14,7 @@ import (
 	commonpb "github.com/nebius/gosdk/proto/nebius/common/v1"
 	mk8spb "github.com/nebius/gosdk/proto/nebius/mk8s/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
@@ -225,6 +226,9 @@ func (s *Service) resolveSubnet(ctx context.Context, projectID, subnetID string)
 	n, err := s.nics(subnetField)
 	if err != nil {
 		return peer.Subnet{}, err
+	}
+	if err := authz.RequireSameTenant(ctx, s.d.Hierarchy, subnetID, projectID); err != nil {
+		return peer.Subnet{}, fmt.Errorf("%s: %w", subnetField, err)
 	}
 	sn, err := n.Subnet(ctx, subnetID)
 	if err != nil {

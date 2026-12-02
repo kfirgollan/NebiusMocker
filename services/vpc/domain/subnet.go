@@ -138,7 +138,7 @@ func setFamilyStatus(st *vpcpb.SubnetStatus, vis vpcpb.IpVisibility, pools []*vp
 // resolve normalizes sn's spec and computes its status; stored is the
 // previous version (nil on create), whose blocks are kept where possible.
 func (s *SubnetService) resolve(ctx context.Context, stored, sn *vpcpb.Subnet) error {
-	n, err := ref(ctx, s.c.r.Networks, "spec.network_id", sn.GetSpec().GetNetworkId())
+	n, err := refIn(ctx, s.c, s.c.r.Networks, "spec.network_id", sn.GetSpec().GetNetworkId(), sn.GetMetadata().GetParentId())
 	if err != nil {
 		return err
 	}
@@ -168,7 +168,7 @@ func (s *SubnetService) routeTable(ctx context.Context, n *vpcpb.Network, sn *vp
 		sn.Status.RouteTable = &vpcpb.SubnetAssociatedRouteTable{Id: n.GetStatus().GetDefaultRouteTableId(), Default: true}
 		return nil
 	}
-	rt, err := ref(ctx, s.c.r.RouteTables, "spec.route_table_id", rtID)
+	rt, err := refIn(ctx, s.c, s.c.r.RouteTables, "spec.route_table_id", rtID, sn.GetMetadata().GetParentId())
 	if err != nil {
 		return err
 	}

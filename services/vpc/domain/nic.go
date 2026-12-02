@@ -118,7 +118,7 @@ type nicPlan struct {
 func (n *NICService) BindInterface(ctx context.Context, b NICBinding) (NICAddresses, error) {
 	n.c.mu.Lock()
 	defer n.c.mu.Unlock()
-	sn, err := ref(ctx, n.c.r.Subnets, "subnet_id", b.SubnetID)
+	sn, err := refIn(ctx, n.c, n.c.r.Subnets, "subnet_id", b.SubnetID, b.ProjectID)
 	if err != nil {
 		return NICAddresses{}, err
 	}
@@ -129,7 +129,7 @@ func (n *NICService) BindInterface(ctx context.Context, b NICBinding) (NICAddres
 		return NICAddresses{}, errs.BadState(b.SubnetID, fmt.Sprintf("subnet is %s, not READY", st))
 	}
 	networkID := sn.GetSpec().GetNetworkId()
-	sgs, err := n.securityGroups(ctx, networkID, b.SecurityGroupIDs)
+	sgs, err := n.securityGroups(ctx, b.ProjectID, networkID, b.SecurityGroupIDs)
 	if err != nil {
 		return NICAddresses{}, err
 	}
@@ -173,10 +173,10 @@ func (n *NICService) assigned(ctx context.Context, instanceID, name string) ([]*
 }
 
 // securityGroups validates the groups and returns the effective list.
-func (n *NICService) securityGroups(ctx context.Context, networkID string, ids []string) ([]string, error) {
+func (n *NICService) securityGroups(ctx context.Context, projectID, networkID string, ids []string) ([]string, error) {
 	for i, id := range ids {
 		field := fmt.Sprintf("security_groups[%d].id", i)
-		sg, err := ref(ctx, n.c.r.SecurityGroups, field, id)
+		sg, err := refIn(ctx, n.c, n.c.r.SecurityGroups, field, id, projectID)
 		if err != nil {
 			return nil, err
 		}
@@ -326,7 +326,7 @@ func (n *NICService) subnetAddressSpace(ctx context.Context, p *nicPlan, vis vpc
 
 // checkExisting validates an allocation named by ID for a slot.
 func (n *NICService) checkExisting(ctx context.Context, p *nicPlan, s *slot, space map[vpcpb.IpVisibility][]netip.Prefix) (*vpcpb.Allocation, error) {
-	a, err := ref(ctx, n.c.r.Allocations, s.field, s.id)
+	a, err := refIn(ctx, n.c, n.c.r.Allocations, s.field, s.id, p.b.ProjectID)
 	if err != nil {
 		return nil, err
 	}

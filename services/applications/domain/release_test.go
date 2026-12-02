@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -30,6 +31,7 @@ func TestCreateValidation(t *testing.T) {
 		{"empty values", func(s *applicationsv1alpha1pb.K8SReleaseSpec) { s.Values = "" }, errs.KindUnknown, ""},
 		{"empty set key", func(s *applicationsv1alpha1pb.K8SReleaseSpec) { s.Set = map[string]string{"": "x"} }, errs.KindBadRequest, "spec.set"},
 		{"missing cluster", func(s *applicationsv1alpha1pb.K8SReleaseSpec) { s.ClusterId = missingID }, errs.KindNotFound, ""},
+		{"cluster of another tenant", func(s *applicationsv1alpha1pb.K8SReleaseSpec) { s.ClusterId = strangerID }, errs.KindNotFound, "spec.cluster_id"},
 		{"foreign cluster", func(s *applicationsv1alpha1pb.K8SReleaseSpec) { s.ClusterId = foreignID }, errs.KindBadRequest, "spec.cluster_id"},
 		{"cluster not running", func(s *applicationsv1alpha1pb.K8SReleaseSpec) { s.ClusterId = creatingID }, errs.KindBadState, ""},
 		{"not a cluster id", func(s *applicationsv1alpha1pb.K8SReleaseSpec) { s.ClusterId = "vpcnetwork-x" }, errs.KindBadRequest, "spec.cluster_id"},
@@ -44,6 +46,9 @@ func TestCreateValidation(t *testing.T) {
 			wantKind(t, "create", err, tt.kind)
 			if tt.field != "" && !strings.Contains(err.Error(), tt.field) {
 				t.Errorf("error %q does not name %s", err, tt.field)
+			}
+			if ee, _ := errors.AsType[*errs.Error](err); tt.name == "cluster of another tenant" && (ee == nil || ee.ResourceID != strangerID) {
+				t.Errorf("error %v: ResourceID is not the referenced cluster %s", err, strangerID)
 			}
 			if tt.name == "cluster not running" && !strings.Contains(err.Error(), "is not RUNNING") {
 				t.Errorf("error %q lacks %q", err, "is not RUNNING")

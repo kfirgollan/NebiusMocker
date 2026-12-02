@@ -39,7 +39,7 @@ func (s *RouteTableService) build(ctx context.Context, md *commonpb.ResourceMeta
 	if err := s.c.checkProject(ctx, md.GetParentId()); err != nil {
 		return nil, err
 	}
-	n, err := ref(ctx, s.c.r.Networks, "spec.network_id", spec.GetNetworkId())
+	n, err := refIn(ctx, s.c, s.c.r.Networks, "spec.network_id", spec.GetNetworkId(), md.GetParentId())
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (s *RouteService) build(ctx context.Context, md *commonpb.ResourceMetadata,
 func (s *RouteService) nextHop(ctx context.Context, rt *vpcpb.RouteTable, dst string, hop *vpcpb.NextHop) (*vpcpb.NextHopState, error) {
 	switch {
 	case hop.GetAllocation() != nil:
-		a, err := ref(ctx, s.c.r.Allocations, "spec.next_hop.allocation.id", hop.GetAllocation().GetId())
+		a, err := refIn(ctx, s.c, s.c.r.Allocations, "spec.next_hop.allocation.id", hop.GetAllocation().GetId(), rt.GetMetadata().GetParentId())
 		if err != nil {
 			return nil, err
 		}

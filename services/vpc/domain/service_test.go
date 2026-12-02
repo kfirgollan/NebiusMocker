@@ -22,6 +22,11 @@ const (
 	testProject     = "project-e00test0000"
 	testPrivateCIDR = "10.0.0.0/16"
 	testPublicCIDR  = "203.0.113.0/24"
+	// testTenant holds testProject and project-e00other; foreignTenant holds
+	// foreignProject, whose resources are invisible to the first.
+	testTenant     = "tenant-e00test"
+	foreignTenant  = "tenant-e00foreign"
+	foreignProject = "project-e00foreign"
 )
 
 // env is a VPC service over in-memory fakes with the project's defaults seeded.
@@ -30,31 +35,37 @@ type env struct {
 	clk  *clock.Manual
 	def  DefaultNetwork
 	gate *fakeGate
+	// repos are the fakes behind svc, for seeding another tenant's resources.
+	repos *Repos
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	clk := clock.NewManual(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	gate := &fakeGate{}
+	repos := &Repos{
+		Pools:          newFakeRepo[*vpcpb.Pool](),
+		Networks:       newFakeRepo[*vpcpb.Network](),
+		Subnets:        newFakeRepo[*vpcpb.Subnet](),
+		Allocations:    newFakeRepo[*vpcpb.Allocation](),
+		RouteTables:    newFakeRepo[*vpcpb.RouteTable](),
+		Routes:         newFakeRepo[*vpcpb.Route](),
+		SecurityGroups: newFakeRepo[*vpcpb.SecurityGroup](),
+		SecurityRules:  newFakeRepo[*vpcpb.SecurityRule](),
+		Scopes:         newFakeRepo[*vpcv1alpha1pb.Scope](),
+		NetworkUsers:   newFakeNetworkUsers(),
+	}
 	svc, err := New(Deps{
-		Repos: Repos{
-			Pools:          newFakeRepo[*vpcpb.Pool](),
-			Networks:       newFakeRepo[*vpcpb.Network](),
-			Subnets:        newFakeRepo[*vpcpb.Subnet](),
-			Allocations:    newFakeRepo[*vpcpb.Allocation](),
-			RouteTables:    newFakeRepo[*vpcpb.RouteTable](),
-			Routes:         newFakeRepo[*vpcpb.Route](),
-			SecurityGroups: newFakeRepo[*vpcpb.SecurityGroup](),
-			SecurityRules:  newFakeRepo[*vpcpb.SecurityRule](),
-			Scopes:         newFakeRepo[*vpcv1alpha1pb.Scope](),
-			NetworkUsers:   newFakeNetworkUsers(),
+		Repos: *repos,
+		Ops:   &inlineOps{},
+		Quota: gate,
+		IDs:   &seqIDs{},
+		Clock: clk,
+		Hierarchy: fakeHierarchy{
+			tenants: map[string]string{testProject: testTenant, "project-e00other": testTenant, foreignProject: foreignTenant},
+			repos:   repos,
 		},
-		Ops:       &inlineOps{},
-		Quota:     gate,
-		IDs:       &seqIDs{},
-		Clock:     clk,
-		Hierarchy: fakeHierarchy{known: map[string]bool{"project-e00other": true}},
-		Config:    Config{ProjectID: testProject, DefaultPrivateCIDR: testPrivateCIDR, PublicCIDR: testPublicCIDR},
+		Config: Config{ProjectID: testProject, DefaultPrivateCIDR: testPrivateCIDR, PublicCIDR: testPublicCIDR},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -66,7 +77,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatalf("GetDefault: %v", err)
 	}
-	e := &env{svc: svc, clk: clk, def: def, gate: gate}
+	e := &env{svc: svc, clk: clk, def: def, gate: gate, repos: repos}
 	return e
 }
 

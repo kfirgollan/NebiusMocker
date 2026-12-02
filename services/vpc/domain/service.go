@@ -10,6 +10,7 @@ import (
 	vpcpb "github.com/nebius/gosdk/proto/nebius/vpc/v1"
 	vpcv1alpha1pb "github.com/nebius/gosdk/proto/nebius/vpc/v1alpha1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/clock"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 )
@@ -146,6 +147,39 @@ func sameParent(field, parentID string, ref Resource) error {
 		})
 	}
 	return nil
+}
+
+// Root returns the tenant of id: the top of its ancestry. The seeded project
+// exists even without IAM, so it is its own root when nothing knows it.
+func (c *core) Root(ctx context.Context, id string) (string, error) {
+	for range 8 {
+		parent, err := c.hier.Parent(ctx, id)
+		if errs.IsKind(err, errs.KindNotFound) && id == c.cfg.ProjectID {
+			return id, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if parent == "" {
+			return id, nil
+		}
+		id = parent
+	}
+	return "", errs.NotFound(id)
+}
+
+// refIn loads a resource referenced by field from a request on a resource
+// under parentID. It first requires the reference to live in parentID's
+// tenant: a foreign-tenant ID is answered exactly like a missing one
+// (errs.NotFound), before any other check.
+func refIn[T Resource](ctx context.Context, c *core, repo Repository[T], field, id, parentID string) (T, error) {
+	if id != "" {
+		if err := authz.RequireSameTenant(ctx, c, id, parentID); err != nil {
+			var zero T
+			return zero, fmt.Errorf("%s: %w", field, err)
+		}
+	}
+	return ref(ctx, repo, field, id)
 }
 
 // ref loads a resource referenced by field (errs.NotFound when it is missing).

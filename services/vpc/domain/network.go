@@ -181,7 +181,7 @@ func (s *NetworkService) normalize(ctx context.Context, n *vpcpb.Network) error 
 
 func (s *NetworkService) checkPools(ctx context.Context, n *vpcpb.Network, field string, vis vpcpb.IpVisibility) error {
 	ids := networkPoolIDs(n, vis)
-	pools, err := s.c.loadPools(ctx, field, ids)
+	pools, err := s.c.loadPools(ctx, n.GetMetadata().GetParentId(), field, ids)
 	if err != nil {
 		return err
 	}

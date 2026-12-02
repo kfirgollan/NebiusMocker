@@ -67,7 +67,7 @@ func (s *PoolService) build(ctx context.Context, md *commonpb.ResourceMetadata, 
 // must be held.
 func (s *PoolService) scopeLocked(ctx context.Context, p *vpcpb.Pool) (string, error) {
 	if srcID := p.GetSpec().GetSourcePoolId(); srcID != "" {
-		src, err := ref(ctx, s.c.r.Pools, "spec.source_pool_id", srcID)
+		src, err := refIn(ctx, s.c, s.c.r.Pools, "spec.source_pool_id", srcID, p.GetMetadata().GetParentId())
 		if err != nil {
 			return "", err
 		}
@@ -132,7 +132,7 @@ func (s *PoolService) plan(ctx context.Context, p *vpcpb.Pool) (blockPlan, error
 		}
 		return blockPlan{what: "pool", space: space}, nil
 	}
-	src, err := ref(ctx, s.c.r.Pools, "spec.source_pool_id", srcID)
+	src, err := refIn(ctx, s.c, s.c.r.Pools, "spec.source_pool_id", srcID, p.GetMetadata().GetParentId())
 	if err != nil {
 		return blockPlan{}, err
 	}

@@ -41,7 +41,7 @@ func (s *SecurityGroupService) build(ctx context.Context, md *commonpb.ResourceM
 	if err := s.c.checkProject(ctx, md.GetParentId()); err != nil {
 		return nil, err
 	}
-	n, err := ref(ctx, s.c.r.Networks, "spec.network_id", spec.GetNetworkId())
+	n, err := refIn(ctx, s.c, s.c.r.Networks, "spec.network_id", spec.GetNetworkId(), md.GetParentId())
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +161,7 @@ func (s *SecurityRuleService) validate(ctx context.Context, sg *vpcpb.SecurityGr
 		return errs.BadRequest(errs.Violation{Field: field + ".destination_ports", Message: "ports are not allowed with ICMP"})
 	}
 	if other := referencedGroup(spec); other != "" {
-		g, err := ref(ctx, s.c.r.SecurityGroups, field+".security_group_id", other)
+		g, err := refIn(ctx, s.c, s.c.r.SecurityGroups, field+".security_group_id", other, sg.GetMetadata().GetParentId())
 		if err != nil {
 			return err
 		}
