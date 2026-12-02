@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 
@@ -71,7 +72,7 @@ func (s *ImageService) resolveSource(ctx context.Context, img *computepb.Image, 
 	var err error
 	switch {
 	case src.storage != nil:
-		err = s.checkStorageSource(ctx, src.storage)
+		err = s.checkStorageSource(ctx, img.GetMetadata().GetParentId(), src.storage)
 	case src.diskID != "":
 		arch, err = s.lockDisk(ctx, img, src)
 	default:
@@ -89,13 +90,34 @@ func (s *ImageService) resolveSource(ctx context.Context, img *computepb.Image, 
 	return nil
 }
 
-func (s *ImageService) checkStorageSource(ctx context.Context, st *computepb.ImageSpec_SourceStorage) error {
+// internalBucketPrefix starts the object-store buckets the mock keeps for
+// itself (image payloads of every tenant, disks, backups); users never see
+// them, so an import cannot read from one.
+const internalBucketPrefix = "nebius-mocker-"
+
+// checkStorageSource checks that the source object exists and that the image's
+// project may read its bucket: an internal bucket or another tenant's bucket
+// answers exactly like a missing object.
+func (s *ImageService) checkStorageSource(ctx context.Context, projectID string, st *computepb.ImageSpec_SourceStorage) error {
+	missing := errs.BadRequest(errs.Violation{
+		Field:   "spec.source_storage.object_name",
+		Message: fmt.Sprintf("object %q not found in bucket %q", st.GetObjectName(), st.GetBucketName()),
+	})
+	if strings.HasPrefix(st.GetBucketName(), internalBucketPrefix) {
+		return missing
+	}
+	if s.sources != nil {
+		err := s.sources.CheckSourceBucket(ctx, projectID, st.GetBucketName())
+		if errs.IsKind(err, errs.KindNotFound) {
+			return missing
+		}
+		if err != nil {
+			return fmt.Errorf("source bucket: %w", err)
+		}
+	}
 	if _, err := s.blobs.StatSource(ctx, st.GetBucketName(), st.GetObjectName()); err != nil {
 		if errs.IsKind(err, errs.KindNotFound) {
-			return errs.BadRequest(errs.Violation{
-				Field:   "spec.source_storage.object_name",
-				Message: fmt.Sprintf("object %q not found in bucket %q", st.GetObjectName(), st.GetBucketName()),
-			})
+			return missing
 		}
 		return fmt.Errorf("stat source object: %w", err)
 	}

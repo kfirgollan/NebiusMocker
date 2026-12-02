@@ -88,6 +88,7 @@ func (m *Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps m
 		Images: images, OpIndex: dal.NewOpIndex(deps.Store), Blobs: blobs, Projects: deps.Authz,
 		Disks: dal.NewDiskReader(deps.Store), DiskLocks: locks,
 		Ops: deps.Ops, IDs: deps.IDs, Clock: deps.Clock, Regions: regions,
+		SourceBuckets: sourceBuckets{dir: deps.Peers, roots: deps.Authz},
 	})
 	if err != nil {
 		return fmt.Errorf("compute: %w", err)

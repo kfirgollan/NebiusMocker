@@ -34,6 +34,7 @@ type ImageService struct {
 	clk      clock.Clock
 	regions  []Region
 	public   map[string]string // public-images project ID → region name
+	sources  SourceBuckets
 }
 
 // ImageDeps are the dependencies of an ImageService. All are required;
@@ -49,6 +50,10 @@ type ImageDeps struct {
 	IDs       IDGenerator
 	Clock     clock.Clock
 	Regions   []Region
+	// SourceBuckets checks the buckets imports read from; nil when no
+	// Object Storage module runs (every bucket is then a raw object-store
+	// bucket outside any tenant).
+	SourceBuckets SourceBuckets
 }
 
 // NewImageService wires an ImageService.
@@ -65,7 +70,7 @@ func NewImageService(d ImageDeps) (*ImageService, error) {
 	}
 	return &ImageService{
 		images: d.Images, opIndex: d.OpIndex, blobs: d.Blobs, projects: d.Projects, disks: d.Disks, locks: d.DiskLocks,
-		ops: d.Ops, ids: d.IDs, clk: d.Clock, regions: slices.Clone(d.Regions), public: public,
+		ops: d.Ops, ids: d.IDs, clk: d.Clock, regions: slices.Clone(d.Regions), public: public, sources: d.SourceBuckets,
 	}, nil
 }
 

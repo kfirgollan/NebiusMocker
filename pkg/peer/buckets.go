@@ -28,3 +28,16 @@ type Bucket struct {
 	ProjectID string
 	Name      string
 }
+
+// BucketOwnersKey is the capability provided by the storage module: which
+// Object Storage bucket, of any project, has a global bucket name.
+var BucketOwnersKey = NewKey[BucketOwners]("storage.bucketOwners")
+
+// BucketOwners finds buckets by their global (S3) name, so that a service
+// reading a user-named bucket can check that it belongs to the caller's
+// tenant. It is an internal call: no IAM checks.
+type BucketOwners interface {
+	// BucketOwner returns the bucket with the global name, whatever its
+	// state, or errs.NotFound when no Object Storage bucket has it.
+	BucketOwner(ctx context.Context, name string) (Bucket, error)
+}

@@ -323,3 +323,11 @@ type QuotaRecords interface {
 	Filesystems(ctx context.Context) ([]*computepb.Filesystem, error)
 	GpuClusters(ctx context.Context) ([]*computepb.GpuCluster, error)
 }
+
+// SourceBuckets decides whether an image in a project may be imported from a
+// bucket, by its global name. It returns errs.NotFound when the bucket is an
+// Object Storage bucket of another tenant; a name that is not an Object
+// Storage bucket (a raw object-store bucket) is allowed.
+type SourceBuckets interface {
+	CheckSourceBucket(ctx context.Context, projectID, bucket string) error
+}
