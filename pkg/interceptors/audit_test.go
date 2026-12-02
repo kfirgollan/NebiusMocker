@@ -449,6 +449,29 @@ func TestAuditHierarchyFallsBackToDefaultTenant(t *testing.T) {
 	}
 }
 
+// An event whose resource cannot be resolved belongs to the caller's own
+// tenant, not to the default one: a sandbox tenant's failed calls must not
+// show up in another tenant's audit log.
+func TestAuditHierarchyFallsBackToCallerTenant(t *testing.T) {
+	t.Parallel()
+	env := newAuditEnv(t, false)
+	env.hier.parents["tenantuseraccount-bob"] = "tenant-sandbox"
+	ctx, _ := reqContext(t, "tenantuseraccount-bob")
+	resp := finishedOp(code.Code_OK, "")
+	resp.ResourceId = "group-zzz"
+	if _, err := env.call(ctx, "/"+groupSvc+"/Delete", &iampb.DeleteGroupRequest{Id: "group-zzz"}, returning(resp, nil)); err != nil {
+		t.Fatal(err)
+	}
+	evs := env.events(t)
+	if len(evs) != 1 {
+		t.Fatalf("events = %d, want 1", len(evs))
+	}
+	h := evs[0].GetResource().GetHierarchy()
+	if len(h) != 1 || h[0].GetId() != "tenant-sandbox" {
+		t.Errorf("hierarchy = %v, want [tenant-sandbox]", h)
+	}
+}
+
 func TestAuditReturnsNextResultUnchanged(t *testing.T) {
 	t.Parallel()
 	env := newAuditEnv(t, true)

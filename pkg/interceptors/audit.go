@@ -161,10 +161,26 @@ func resolveSubject(ctx context.Context, cfg AuditConfig, method string, req any
 	case parent != "":
 		s.hierarchy = append(ancestors(ctx, cfg.Hierarchy, parent), parent)
 	}
-	if len(s.hierarchy) == 0 && !strings.HasPrefix(s.id, "tenant-") && cfg.DefaultTenant != "" {
-		s.hierarchy = []string{cfg.DefaultTenant}
+	if len(s.hierarchy) == 0 && !strings.HasPrefix(s.id, "tenant-") {
+		s.hierarchy = fallbackTenant(ctx, cfg)
 	}
 	return s
+}
+
+// fallbackTenant owns an event whose resource cannot be resolved: the
+// caller's own tenant, so that one tenant's failed calls never land in
+// another tenant's audit log, else the default tenant (anonymous callers and
+// principals outside the hierarchy, such as static dev tokens).
+func fallbackTenant(ctx context.Context, cfg AuditConfig) []string {
+	if p := reqctx.PrincipalFrom(ctx); cfg.Hierarchy != nil && !p.Anonymous() {
+		if up := ancestors(ctx, cfg.Hierarchy, p.ID); len(up) > 0 && strings.HasPrefix(up[0], "tenant-") {
+			return up[:1]
+		}
+	}
+	if cfg.DefaultTenant != "" {
+		return []string{cfg.DefaultTenant}
+	}
+	return nil
 }
 
 // isContainer reports whether id is a tenant or project, which hold
