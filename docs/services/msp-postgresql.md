@@ -191,3 +191,7 @@ Endpoint: `postgresql.msp.api.nebius.cloud:443` · Proto: [`nebius/msp/postgresq
 | `Restore` | `RestoreClusterRequest` | `common.v1alpha1.Operation` |  |
 | `Stop` | `StopClusterRequest` | `common.v1alpha1.Operation` |  |
 | `Start` | `StartClusterRequest` | `common.v1alpha1.Operation` |  |
+
+## Tenant purge
+
+When a sandbox tenant is deleted, every cluster of its projects is removed in any state (containers, data volumes, pooler), together with every backup taken in those projects, including backups of clusters that were already deleted. The cluster's backup directory and WAL archive in the shared backups volume are deleted too, then the cluster, backup and network binding records.

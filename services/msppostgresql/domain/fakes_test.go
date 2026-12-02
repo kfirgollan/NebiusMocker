@@ -120,6 +120,18 @@ func (f *fakeClusters) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeClusters) DeleteInProjects(_ context.Context, projects []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, c := range f.items {
+		if slices.Contains(projects, c.GetMetadata().GetParentId()) {
+			delete(f.items, id)
+		}
+	}
+	f.order = slices.DeleteFunc(f.order, func(id string) bool { _, ok := f.items[id]; return !ok })
+	return nil
+}
+
 // fakeBackups is a map-backed BackupRepository.
 type fakeBackups struct {
 	mu    sync.Mutex
@@ -174,6 +186,17 @@ func (f *fakeBackups) Put(_ context.Context, b domain.BackupRecord) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.items[b.Backup.GetId()] = clone(b)
+	return nil
+}
+
+func (f *fakeBackups) DeleteInProjects(_ context.Context, projects []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, r := range f.items {
+		if slices.Contains(projects, r.ProjectID) {
+			delete(f.items, id)
+		}
+	}
 	return nil
 }
 
@@ -294,9 +317,12 @@ type backend struct {
 	deleteErr  error
 	keepWAL    map[string]time.Time // backup ID → keepWALFrom of its deletion
 	deletedBkp []string
-	diskUsed   map[string]int64 // cluster ID → bytes CheckDisk reports
-	diskErr    error
-	diskLimits []int64 // limit of every CheckDisk call
+	archiveOf  []string // "cluster/backup" of every DeleteBackup call
+	// purgedArchives are the clusters of every PurgeArchive call.
+	purgedArchives []string
+	diskUsed       map[string]int64 // cluster ID → bytes CheckDisk reports
+	diskErr        error
+	diskLimits     []int64 // limit of every CheckDisk call
 }
 
 func newBackend() *backend { return &backend{Backend: mock.New(), keepWAL: map[string]time.Time{}} }
@@ -341,11 +367,19 @@ func (b *backend) CreateBackup(ctx context.Context, clusterID, backupID string) 
 	return b.Backend.CreateBackup(ctx, clusterID, backupID)
 }
 
-func (b *backend) DeleteBackup(_ context.Context, _, backupID string, keepWALFrom time.Time) error {
+func (b *backend) DeleteBackup(_ context.Context, clusterID, backupID string, keepWALFrom time.Time) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.archiveOf = append(b.archiveOf, clusterID+"/"+backupID)
 	b.keepWAL[backupID] = keepWALFrom
 	b.deletedBkp = append(b.deletedBkp, backupID)
+	return nil
+}
+
+func (b *backend) PurgeArchive(_ context.Context, clusterID string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.purgedArchives = append(b.purgedArchives, clusterID)
 	return nil
 }
 

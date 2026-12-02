@@ -100,6 +100,12 @@ func (c *Client) EnsureBucket(ctx context.Context, bucket string) error {
 // DeleteBucket implements objstore.Store: it removes every object version
 // and delete marker, then the bucket.
 func (c *Client) DeleteBucket(ctx context.Context, bucket string) error {
+	if err := c.abortUploads(ctx, bucket); err != nil {
+		if errors.Is(err, objstore.ErrBucketNotFound) {
+			return nil
+		}
+		return err
+	}
 	if err := c.emptyBucket(ctx, bucket); err != nil {
 		if errors.Is(err, objstore.ErrBucketNotFound) {
 			return nil
@@ -109,6 +115,25 @@ func (c *Client) DeleteBucket(ctx context.Context, bucket string) error {
 	_, err := c.s3.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
 	if err != nil && !hasCode(err, "NoSuchBucket") {
 		return fmt.Errorf("delete bucket %s: %w", bucket, err)
+	}
+	return nil
+}
+
+// abortUploads aborts every incomplete multipart upload in the bucket, whose
+// parts would otherwise outlive it.
+func (c *Client) abortUploads(ctx context.Context, bucket string) error {
+	p := s3.NewListMultipartUploadsPaginator(c.s3, &s3.ListMultipartUploadsInput{Bucket: aws.String(bucket)})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return mapErr(err, bucket, "")
+		}
+		for i := range page.Uploads {
+			u := &page.Uploads[i]
+			if err := c.AbortUpload(ctx, bucket, aws.ToString(u.Key), aws.ToString(u.UploadId)); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

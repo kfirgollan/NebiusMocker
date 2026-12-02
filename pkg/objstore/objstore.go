@@ -120,8 +120,8 @@ type Inventory interface {
 type Store interface {
 	// EnsureBucket creates the bucket unless it exists.
 	EnsureBucket(ctx context.Context, bucket string) error
-	// DeleteBucket removes the bucket with every object and object version
-	// in it. A missing bucket is not an error.
+	// DeleteBucket removes the bucket with every object, object version and
+	// incomplete multipart upload in it. A missing bucket is not an error.
 	DeleteBucket(ctx context.Context, bucket string) error
 	// BucketEmpty reports whether the bucket holds no current objects.
 	BucketEmpty(ctx context.Context, bucket string) (bool, error)

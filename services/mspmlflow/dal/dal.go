@@ -227,3 +227,11 @@ func (r *InternalsRepo) Delete(ctx context.Context, clusterID string) error {
 	}
 	return err
 }
+
+// DeleteInProjects removes every cluster of the projects with its internals
+// record, in one transaction.
+func (r *ClusterRepo) DeleteInProjects(ctx context.Context, projectIDs []string) error {
+	return r.st.Update(ctx, func(tx store.Tx) error {
+		return store.DeleteChildren(tx, projectIDs, domain.KindCluster)
+	})
+}

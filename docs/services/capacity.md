@@ -171,3 +171,7 @@ Endpoint: `capacity-advisor.billing-cpl.api.nebius.cloud:443` · Proto: [`nebius
 | RPC | Request | Response | TF |
 |---|---|---|---|
 | `List` | `ListResourceAdviceRequest` | `ListResourceAdviceResponse` |  |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes the capacity allowances of its projects and every reservation (usage record, keyed by block group) those projects hold. The block groups and intervals are an in-memory catalog and keep no state.

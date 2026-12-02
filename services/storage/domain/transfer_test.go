@@ -199,6 +199,7 @@ func TestTransferCreateDefaultsAndPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := domain.Plan{
+		ProjectID: projectID,
 		Source: domain.Side{
 			Kind: domain.ProviderS3Compatible, Endpoint: trSrcEndpoint, Region: "us-east-1", Bucket: "src", Prefix: "in/",
 			Creds: domain.Credentials{AccessKeyID: "SRCKEY", Secret: "SRCSECRET"},

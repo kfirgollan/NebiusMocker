@@ -23,15 +23,30 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/billing/api"
 	"github.com/kfirgollan/NebiusMocker/services/billing/dal"
 	"github.com/kfirgollan/NebiusMocker/services/billing/domain"
 )
 
 // Module is the billing service module.
-type Module struct{}
+type Module struct {
+	st store.Store // set by Register
+}
 
-var _ mocker.Module = (*Module)(nil)
+var (
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
+)
+
+// PurgeTenant implements mocker.TenantPurger: it removes every pricing policies of the
+// tenant's projects, whatever their state.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.st == nil {
+		return nil
+	}
+	return dal.PurgeParents(ctx, m.st, scope.ProjectIDs)
+}
 
 // New returns the billing module.
 func New() *Module { return &Module{} }
@@ -40,7 +55,8 @@ func New() *Module { return &Module{} }
 func (*Module) Name() string { return "billing" }
 
 // Register wires the billing services and their authorization.
-func (*Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+	m.st = deps.Store
 	prices, err := loadPrices(deps.Config)
 	if err != nil {
 		return fmt.Errorf("billing: %w", err)

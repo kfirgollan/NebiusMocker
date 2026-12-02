@@ -41,13 +41,25 @@ type Module struct {
 	cfg      config.RegistryConfig
 	front    *docker.Server // nil unless the harbor backend serves docker
 	endpoint *endpoint
-	tls      *tls.Config // serve the docker endpoint over TLS when set (Deps.TLS)
+	tls      *tls.Config             // serve the docker endpoint over TLS when set (Deps.TLS)
+	registry *domain.RegistryService // set by Register
 }
 
 var (
-	_ mocker.Module    = (*Module)(nil)
-	_ mocker.Lifecycle = (*Module)(nil)
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.Lifecycle    = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
 )
+
+// PurgeTenant implements mocker.TenantPurger: it deletes every registry of the
+// tenant's projects with its backend namespace (Harbor project, repositories
+// and images) and its artifact index.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.registry == nil {
+		return nil
+	}
+	return m.registry.PurgeProjects(ctx, scope.ProjectIDs)
+}
 
 // Option customizes the module.
 type Option func(*Module)
@@ -88,6 +100,7 @@ func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps moc
 	if err != nil {
 		return err
 	}
+	m.registry = regSvc
 	artSvc, err := domain.NewArtifactService(registries, index, m.backend, deps.Ops, deps.IDs)
 	if err != nil {
 		return err

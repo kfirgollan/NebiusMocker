@@ -119,3 +119,7 @@ Endpoint: `applicationtunnel.mkt.api.nebius.cloud:443` · Proto: [`nebius/tunnel
 | `Create` | `CreateTunnelRequest` | `common.v1.Operation` | ✅ |
 | `Update` | `UpdateTunnelRequest` | `common.v1.Operation` | ✅ |
 | `Delete` | `DeleteTunnelRequest` | `common.v1.Operation` | ✅ |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes every tunnel of its projects, in any state.

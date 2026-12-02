@@ -28,6 +28,7 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
 	"github.com/kfirgollan/NebiusMocker/pkg/reqctx"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/ai/api"
 	"github.com/kfirgollan/NebiusMocker/services/ai/dal"
 	"github.com/kfirgollan/NebiusMocker/services/ai/domain"
@@ -42,12 +43,14 @@ type Module struct {
 	cfg       config.AIConfig
 	clk       clock.Clock
 	svc       *domain.EndpointService
+	st        store.Store
 	dataPlane *api.DataPlane
 }
 
 var (
-	_ mocker.Module    = (*Module)(nil)
-	_ mocker.Lifecycle = (*Module)(nil)
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.Lifecycle    = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
 )
 
 // Option customizes the module.
@@ -72,6 +75,15 @@ func New(opts ...Option) *Module {
 	return m
 }
 
+// PurgeTenant implements mocker.TenantPurger: it removes every endpoint of the
+// tenant's projects, in any state.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.st == nil {
+		return nil
+	}
+	return dal.PurgeParents(ctx, m.st, scope.ProjectIDs)
+}
+
 // Name implements mocker.Module.
 func (*Module) Name() string { return "ai" }
 
@@ -88,6 +100,7 @@ func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps moc
 		m.cfg.TLSDir = *m.tlsDir
 	}
 	m.clk = deps.Clock
+	m.st = deps.Store
 	repo := dal.NewEndpointRepo(deps.Store)
 	m.dataPlane = api.NewDataPlane(deps.Log)
 	svc, err := domain.NewEndpointService(domain.EndpointDeps{

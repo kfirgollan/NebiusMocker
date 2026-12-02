@@ -17,8 +17,10 @@ import (
 	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/compute/api"
 	"github.com/kfirgollan/NebiusMocker/services/compute/backend/blobstore"
+	"github.com/kfirgollan/NebiusMocker/services/compute/backend/fsstore"
 	"github.com/kfirgollan/NebiusMocker/services/compute/dal"
 	"github.com/kfirgollan/NebiusMocker/services/compute/domain"
 )
@@ -28,12 +30,29 @@ type Module struct {
 	// publicIPs releases the dynamic public addresses of long-stopped
 	// instances (see instances.go).
 	publicIPs publicIPSweeper
+
+	st    store.Store       // set by Register
+	purge *domain.PurgeDeps // object-store data to delete on a tenant purge
 }
 
 var (
-	_ mocker.Module    = (*Module)(nil)
-	_ mocker.Lifecycle = (*Module)(nil)
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.Lifecycle    = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
 )
+
+// PurgeTenant implements mocker.TenantPurger: it deletes the image payloads
+// and the filesystem buckets of the tenant's projects from the object store,
+// then every compute record under the projects, in any state.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.st == nil || m.purge == nil {
+		return nil
+	}
+	if err := domain.PurgeBackends(ctx, *m.purge, scope.ProjectIDs); err != nil {
+		return fmt.Errorf("compute: %w", err)
+	}
+	return dal.PurgeParents(ctx, m.st, scope.ProjectIDs)
+}
 
 // New returns the Compute module.
 func New() *Module { return &Module{} }
@@ -56,6 +75,8 @@ func (m *Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps m
 		return err
 	}
 	images := dal.NewImageRepo(deps.Store)
+	m.st = deps.Store
+	m.purge = &domain.PurgeDeps{Images: images, Blobs: blobs, Filesystems: dal.NewFilesystemRepo(deps.Store), Data: fsstore.New(deps.ObjStore)}
 	if err := domain.SeedPublicCatalog(ctx, domain.SeedDeps{Images: images, Blobs: blobs, Clock: deps.Clock}, catalog, regions); err != nil {
 		return fmt.Errorf("compute: %w", err)
 	}

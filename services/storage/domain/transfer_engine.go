@@ -237,7 +237,7 @@ func (r *transferRun) touchable(ctx context.Context, dst ObjectMeta) (bool, erro
 	if r.plan.TouchUnmanaged {
 		return true, nil
 	}
-	ok, err := r.e.managed.Managed(ctx, r.plan.Destination.Identity(), dst.Key, dst.ETag)
+	ok, err := r.e.managed.Managed(ctx, r.plan.ProjectID, r.plan.Destination.Identity(), dst.Key, dst.ETag)
 	if err != nil {
 		return false, atManaged(err)
 	}
@@ -310,7 +310,7 @@ func (r *transferRun) copyData(ctx context.Context, srcKey, dstKey string) error
 }
 
 func (r *transferRun) markManaged(ctx context.Context, key, etag string) error {
-	if err := r.e.managed.MarkManaged(ctx, r.plan.Destination.Identity(), key, etag); err != nil {
+	if err := r.e.managed.MarkManaged(ctx, r.plan.ProjectID, r.plan.Destination.Identity(), key, etag); err != nil {
 		return atManaged(err)
 	}
 	return nil
@@ -353,7 +353,7 @@ func (r *transferRun) deleteOne(ctx context.Context, obj ObjectMeta) (bool, erro
 	if err != nil && !errs.IsKind(err, errs.KindNotFound) {
 		return false, atDestination(err)
 	}
-	if err := r.e.managed.Forget(ctx, r.plan.Destination.Identity(), obj.Key); err != nil {
+	if err := r.e.managed.Forget(ctx, r.plan.ProjectID, r.plan.Destination.Identity(), obj.Key); err != nil {
 		return false, atManaged(err)
 	}
 	r.it.Deleted++

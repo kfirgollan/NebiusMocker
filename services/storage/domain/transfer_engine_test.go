@@ -196,7 +196,7 @@ type engManaged struct {
 
 func engKey(dst, key string) string { return dst + "\x00" + key }
 
-func (m *engManaged) Managed(_ context.Context, dst, key, etag string) (bool, error) {
+func (m *engManaged) Managed(_ context.Context, _, dst, key, etag string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -206,7 +206,7 @@ func (m *engManaged) Managed(_ context.Context, dst, key, etag string) (bool, er
 	return ok && got == etag, nil
 }
 
-func (m *engManaged) MarkManaged(_ context.Context, dst, key, etag string) error {
+func (m *engManaged) MarkManaged(_ context.Context, _, dst, key, etag string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -216,7 +216,7 @@ func (m *engManaged) MarkManaged(_ context.Context, dst, key, etag string) error
 	return nil
 }
 
-func (m *engManaged) Forget(_ context.Context, dst, key string) error {
+func (m *engManaged) Forget(_ context.Context, _, dst, key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.etag, engKey(dst, key))

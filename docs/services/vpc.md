@@ -421,3 +421,7 @@ Endpoint: `vpc.api.nebius.cloud:443` · Proto: [`nebius/vpc/v1alpha1/subnet_serv
 | `GetByName` | `GetSubnetByNameRequest` | `Subnet` | ✅ |
 | `List` | `ListSubnetsRequest` | `ListSubnetsResponse` |  |
 | `ListByNetwork` | `ListSubnetsByNetworkRequest` | `ListSubnetsResponse` |  |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes everything under its projects: scopes, networks, subnets, pools, allocations, route tables, routes, security groups and rules, and the network-user bindings, including the seeded default network, subnet and pools that the API refuses to delete.

@@ -17,6 +17,7 @@ import (
 
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/mysterybox/api"
 	"github.com/kfirgollan/NebiusMocker/services/mysterybox/backend/aesgcm"
 	"github.com/kfirgollan/NebiusMocker/services/mysterybox/dal"
@@ -25,10 +26,23 @@ import (
 
 // Module is the MysteryBox service module.
 type Module struct {
+	st  store.Store // set by Register
 	svc *domain.Service
 }
 
-var _ mocker.Module = (*Module)(nil)
+var (
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
+)
+
+// PurgeTenant implements mocker.TenantPurger: it removes every secrets with their versions and payloads of the
+// tenant's projects, whatever their state.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.st == nil {
+		return nil
+	}
+	return dal.PurgeParents(ctx, m.st, scope.ProjectIDs)
+}
 
 // New returns the MysteryBox module.
 func New() *Module { return &Module{} }
@@ -43,6 +57,7 @@ func (m *Module) Service() *domain.Service { return m.svc }
 
 // Register wires the repositories, the payload sealer and the gRPC services.
 func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+	m.st = deps.Store
 	sealer, err := newSealer(deps.Config.MysteryBox.Key)
 	if err != nil {
 		return fmt.Errorf("mysterybox: %w", err)

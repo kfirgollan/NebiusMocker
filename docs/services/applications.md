@@ -113,3 +113,7 @@ Endpoint: `apps.msp.api.nebius.cloud:443` · Proto: [`nebius/applications/v1alph
 |---|---|---|---|
 | `Get` | `GetVmAppTemplateRequest` | `VmAppTemplate` |  |
 | `List` | `ListVmAppTemplatesRequest` | `ListVmAppTemplatesResponse` |  |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes every application release of its projects, in any state.

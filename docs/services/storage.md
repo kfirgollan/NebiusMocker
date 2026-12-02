@@ -437,3 +437,7 @@ Endpoint: `transfer.storage.api.nebius.cloud:443` · Proto: [`nebius/storage/v1a
 | `Resume` | `ResumeTransferRequest` | `common.v1.Operation` |  |
 | `Delete` | `DeleteTransferRequest` | `common.v1.Operation` | ✅ |
 | `GetIterationHistory` | `GetIterationHistoryRequest` | `GetIterationHistoryResponse` |  |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes every bucket of its projects in any state (SCHEDULED_FOR_DELETION included) with the backing object-store bucket, all object versions and incomplete multipart uploads (filesystem buckets are unexposed from their filesystem), plus transfers (running iterations are interrupted), inventories and state, last-access records and the global bucket-name index entries.

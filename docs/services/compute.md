@@ -768,3 +768,7 @@ Endpoint: `compute.api.nebius.cloud:443` · Proto: [`nebius/compute/v1/platform_
 |---|---|---|---|
 | `GetByName` | `common.v1.GetByNameRequest` | `Platform` |  |
 | `List` | `ListPlatformsRequest` | `ListPlatformsResponse` |  |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes every instance (with stop-time and managed-node records), disk, snapshot, image, filesystem, GPU cluster, NVL instance group and operation-index entry of its projects, in any state. Image payloads and each filesystem backing bucket are deleted from the object store first; data already gone is tolerated.

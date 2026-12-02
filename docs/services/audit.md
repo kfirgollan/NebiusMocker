@@ -311,3 +311,7 @@ Endpoint: `audit.api.nebius.cloud:443` · Proto: [`nebius/audit/v2/audit_event_s
 | RPC | Request | Response | TF |
 |---|---|---|---|
 | `List` | `ListAuditEventRequest` | `ListAuditEventResponse` |  |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes the audit event exports of the tenant and its projects. The exported objects live in the user's storage bucket and are removed with it by the storage module.

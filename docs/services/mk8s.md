@@ -437,3 +437,7 @@ Endpoint: `mk8s.api.nebius.cloud:443` · Proto: [`nebius/mk8s/v1alpha1/node_grou
 | `Update` | `UpdateNodeGroupRequest` | `common.v1alpha1.Operation` | ✅ |
 | `Delete` | `DeleteNodeGroupRequest` | `common.v1alpha1.Operation` | ✅ |
 | `Upgrade` | `UpgradeNodeGroupRequest` | `common.v1alpha1.Operation` |  |
+
+## Tenant purge
+
+When a sandbox tenant is deleted, every cluster of its projects is removed in any state: the backend control plane (k3s containers, volumes and network) through the backend DeleteCluster, then the cluster, node group and network binding records. Node group nodes are compute instances and are purged by compute.

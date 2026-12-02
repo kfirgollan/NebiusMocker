@@ -185,3 +185,7 @@ Endpoint: `pricing-policies.billing-cpl.api.nebius.cloud:443` · Proto: [`nebius
 |---|---|---|---|
 | `List` | `ListSpotPricesRequest` | `ListSpotPricesResponse` |  |
 | `ListSeries` | `ListSpotPriceSeriesRequest` | `ListSpotPriceSeriesResponse` |  |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes every pricing policy of its projects (the only billing records stored; SKUs are computed).

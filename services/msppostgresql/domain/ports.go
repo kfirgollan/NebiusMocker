@@ -67,6 +67,10 @@ type Backend interface {
 	// recovery and may be removed. A missing backup is not an error.
 	DeleteBackup(ctx context.Context, clusterID, backupID string, keepWALFrom time.Time) error
 
+	// PurgeArchive removes every backup and all archived WAL of the cluster
+	// (tenant purge). A cluster without an archive is not an error.
+	PurgeArchive(ctx context.Context, clusterID string) error
+
 	// CheckDisk measures the on-disk size of the cluster's data (the primary's
 	// data directory, WAL included; archived WAL and backups do not count)
 	// and enforces limitBytes: at or above it every database refuses writes
@@ -181,6 +185,9 @@ type ClusterRepository interface {
 	// Update fails with errs.NotFound if the cluster does not exist.
 	Update(ctx context.Context, c *pgpb.Cluster) error
 	Delete(ctx context.Context, id string) error
+	// DeleteInProjects removes every cluster of the projects, in any state,
+	// with its network binding; a missing one is not an error.
+	DeleteInProjects(ctx context.Context, projectIDs []string) error
 }
 
 // BackupRecord is a stored backup with what the API does not show.
@@ -215,6 +222,9 @@ type BackupRepository interface {
 	Put(ctx context.Context, b BackupRecord) error
 	// Delete removes a record; a missing one is not an error.
 	Delete(ctx context.Context, clusterID, backupID string) error
+	// DeleteInProjects removes every backup taken in the projects, even when
+	// its source cluster record is gone.
+	DeleteInProjects(ctx context.Context, projectIDs []string) error
 }
 
 // NetworkBindingRepository remembers the network each cluster holds, so the

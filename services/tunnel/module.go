@@ -16,15 +16,30 @@ import (
 	tunnelpb "github.com/nebius/gosdk/proto/nebius/tunnel/v1"
 
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/tunnel/api"
 	"github.com/kfirgollan/NebiusMocker/services/tunnel/dal"
 	"github.com/kfirgollan/NebiusMocker/services/tunnel/domain"
 )
 
 // Module is the Tunnels service module.
-type Module struct{}
+type Module struct {
+	st store.Store // set by Register
+}
 
-var _ mocker.Module = (*Module)(nil)
+var (
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
+)
+
+// PurgeTenant implements mocker.TenantPurger: it removes every tunnels of the
+// tenant's projects, whatever their state.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.st == nil {
+		return nil
+	}
+	return dal.PurgeParents(ctx, m.st, scope.ProjectIDs)
+}
 
 // New returns the Tunnels module.
 func New() *Module { return &Module{} }
@@ -33,7 +48,8 @@ func New() *Module { return &Module{} }
 func (*Module) Name() string { return "tunnel" }
 
 // Register wires the tunnel service and its authorization.
-func (*Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+	m.st = deps.Store
 	tunnels := dal.NewTunnelRepo(deps.Store)
 	svc, err := domain.New(domain.Deps{
 		Tunnels: tunnels, Hierarchy: deps.Authz, Ops: deps.Ops, IDs: deps.IDs, Clock: deps.Clock,

@@ -40,8 +40,9 @@ func (b *Backend) volumeName(id string, n int) string { return b.hostName(id, n)
 func hostAlias(n int) string                          { return "pg-" + strconv.Itoa(n) }
 func (b *Backend) poolerName(id string) string        { return b.base(id) + "-pooler" }
 
-func walDir(id string) string              { return backupsDir + "/" + id + "/wal" }
-func baseDir(id string) string             { return backupsDir + "/" + id + "/base" }
+func archiveDir(id string) string          { return backupsDir + "/" + id }
+func walDir(id string) string              { return archiveDir(id) + "/wal" }
+func baseDir(id string) string             { return archiveDir(id) + "/base" }
 func backupDir(id, backupID string) string { return baseDir(id) + "/" + backupID }
 
 // hash is a short digest of v's JSON, for the nebius-mocker.spec label.

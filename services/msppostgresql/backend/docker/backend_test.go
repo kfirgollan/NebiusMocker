@@ -711,6 +711,26 @@ func TestDeleteBackup(t *testing.T) {
 	}
 }
 
+func TestPurgeArchive(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	if err := h.b.PurgeArchive(t.Context(), "pg1"); err != nil {
+		t.Fatalf("PurgeArchive without any backups volume = %v", err)
+	}
+	if len(h.f.Created()) != 0 {
+		t.Error("PurgeArchive started a container although no backup was ever taken")
+	}
+	h.ensure(testCluster("pg1"))
+	before := len(h.f.Created())
+	if err := h.b.PurgeArchive(t.Context(), "pg1"); err != nil {
+		t.Fatalf("PurgeArchive = %v", err)
+	}
+	s := h.f.Created()[before]
+	if !strings.HasSuffix(s.Entrypoint[2], "rm -rf /backups/pg1") || !slices.Equal(s.Binds, []string{"nmock-pg-backups-" + tag + ":/backups"}) {
+		t.Errorf("purge helper = %q binds %v", s.Entrypoint[2], s.Binds)
+	}
+}
+
 func TestArchiveAgeRoundsUp(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)

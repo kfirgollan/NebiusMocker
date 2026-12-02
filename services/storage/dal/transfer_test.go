@@ -235,28 +235,55 @@ func TestManagedRepo(t *testing.T) {
 	t.Parallel()
 	r := dal.NewManagedRepo(store.NewMemory())
 	ctx := t.Context()
-	check := func(dest, key, etag string, want bool) {
+	const p = "project-a"
+	check := func(project, dest, key, etag string, want bool) {
 		t.Helper()
-		got, err := r.Managed(ctx, dest, key, etag)
+		got, err := r.Managed(ctx, project, dest, key, etag)
 		if err != nil || got != want {
-			t.Errorf("Managed(%s, %s, %s) = %v, %v; want %v", dest, key, etag, got, err, want)
+			t.Errorf("Managed(%s, %s, %s, %s) = %v, %v; want %v", project, dest, key, etag, got, err, want)
 		}
 	}
-	check("nebius:eu-north1/b", "k", "e1", false)
-	if err := r.MarkManaged(ctx, "nebius:eu-north1/b", "k", "e1"); err != nil {
+	check(p, "nebius:eu-north1/b", "k", "e1", false)
+	if err := r.MarkManaged(ctx, p, "nebius:eu-north1/b", "k", "e1"); err != nil {
 		t.Fatal(err)
 	}
-	check("nebius:eu-north1/b", "k", "e1", true)
-	check("nebius:eu-north1/b", "k", "e2", false) // overwritten by someone else
-	check("nebius:eu-north1/other", "k", "e1", false)
-	if err := r.MarkManaged(ctx, "nebius:eu-north1/b", "k", "e2"); err != nil {
+	check(p, "nebius:eu-north1/b", "k", "e1", true)
+	check(p, "nebius:eu-north1/b", "k", "e2", false) // overwritten by someone else
+	check(p, "nebius:eu-north1/other", "k", "e1", false)
+	if err := r.MarkManaged(ctx, p, "nebius:eu-north1/b", "k", "e2"); err != nil {
 		t.Fatal(err)
 	}
-	check("nebius:eu-north1/b", "k", "e2", true)
+	check(p, "nebius:eu-north1/b", "k", "e2", true)
 	for range 2 { // idempotent
-		if err := r.Forget(ctx, "nebius:eu-north1/b", "k"); err != nil {
+		if err := r.Forget(ctx, p, "nebius:eu-north1/b", "k"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	check("nebius:eu-north1/b", "k", "e2", false)
+	check(p, "nebius:eu-north1/b", "k", "e2", false)
+}
+
+func TestManagedRepoProjectsAreIndependent(t *testing.T) {
+	t.Parallel()
+	r := dal.NewManagedRepo(store.NewMemory())
+	ctx := t.Context()
+	const dest, key = "nebius:eu-north1/b", "k"
+	for _, c := range []struct{ project, etag string }{{"project-a", "ea"}, {"project-b", "eb"}} {
+		if err := r.MarkManaged(ctx, c.project, dest, key, c.etag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		project, etag string
+		want          bool
+	}{{"project-a", "ea", true}, {"project-a", "eb", false}, {"project-b", "eb", true}, {"project-b", "ea", false}} {
+		if got, err := r.Managed(ctx, c.project, dest, key, c.etag); err != nil || got != c.want {
+			t.Errorf("Managed(%s, %s) = %v, %v; want %v", c.project, c.etag, got, err, c.want)
+		}
+	}
+	if err := r.Forget(ctx, "project-a", dest, key); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.Managed(ctx, "project-b", dest, key, "eb"); err != nil || !got {
+		t.Errorf("Forget in project-a dropped project-b's mark: %v, %v", got, err)
+	}
 }

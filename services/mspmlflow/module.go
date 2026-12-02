@@ -25,12 +25,27 @@ import (
 type Module struct {
 	mu      sync.Mutex
 	backend domain.Backend
+	svc     *domain.Service // set by Register
 }
 
 var (
-	_ mocker.Module    = (*Module)(nil)
-	_ mocker.Lifecycle = (*Module)(nil)
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.Lifecycle    = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
 )
+
+// PurgeTenant implements mocker.TenantPurger: it removes every cluster of the
+// tenant's projects with its backend containers and volumes. The artifacts in
+// the user's bucket are storage's to purge.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	m.mu.Lock()
+	svc := m.svc
+	m.mu.Unlock()
+	if svc == nil {
+		return nil
+	}
+	return svc.PurgeProjects(ctx, scope.ProjectIDs)
+}
 
 // New returns the Managed MLflow module.
 func New() *Module { return &Module{} }
@@ -59,6 +74,7 @@ func (m *Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps m
 	}
 	m.mu.Lock()
 	m.backend = backend
+	m.svc = svc
 	m.mu.Unlock()
 	deps.Authz.RegisterKind(domain.KindCluster, func(ctx context.Context, id string) (string, error) {
 		c, err := clusters.Get(ctx, id)

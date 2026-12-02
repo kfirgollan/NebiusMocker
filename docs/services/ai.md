@@ -206,3 +206,7 @@ Endpoint: `apps.msp.api.nebius.cloud:443` · Proto: [`nebius/ai/v1/job_service.p
 | `Delete` | `DeleteJobRequest` | `common.v1.Operation` |  |
 | `Cancel` | `CancelJobRequest` | `common.v1.Operation` |  |
 | `Restart` | `RestartJobRequest` | `common.v1.Operation` |  |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes every endpoint of its projects, in any state. The data plane keeps no per-endpoint state (it resolves endpoints from the store on each call), so nothing else is released.

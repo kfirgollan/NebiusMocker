@@ -207,3 +207,7 @@ Endpoint: `registry.api.nebius.cloud:443` · Proto: [`nebius/registry/v1/registr
 | `Create` | `CreateRegistryRequest` | `common.v1.Operation` | ✅ |
 | `Update` | `UpdateRegistryRequest` | `common.v1.Operation` | ✅ |
 | `Delete` | `DeleteRegistryRequest` | `common.v1.Operation` | ✅ |
+
+## Tenant purge
+
+When a sandbox tenant is deleted, every registry of its projects is removed in any state: the Harbor project with all repositories and images (a missing project counts as gone), the artifact ID index and the registry records. Other tenants are untouched.

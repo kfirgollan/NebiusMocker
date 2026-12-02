@@ -21,15 +21,30 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
 	"github.com/kfirgollan/NebiusMocker/pkg/quota"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/quotas/api"
 	"github.com/kfirgollan/NebiusMocker/services/quotas/dal"
 	"github.com/kfirgollan/NebiusMocker/services/quotas/domain"
 )
 
 // Module is the quotas service module.
-type Module struct{}
+type Module struct {
+	st store.Store // set by Register
+}
 
-var _ mocker.Module = (*Module)(nil)
+var (
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
+)
+
+// PurgeTenant implements mocker.TenantPurger: it removes every quota allowances of the
+// tenant's projects, whatever their state.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.st == nil {
+		return nil
+	}
+	return dal.PurgeParents(ctx, m.st, append([]string{scope.TenantID}, scope.ProjectIDs...))
+}
 
 // New returns the quotas module.
 func New() *Module { return &Module{} }
@@ -39,7 +54,8 @@ func (*Module) Name() string { return "quotas" }
 
 // Register builds the module, provides the quota gate and registers the
 // gRPC service and its authz rules.
-func (*Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+	m.st = deps.Store
 	catalog, err := quota.DefaultCatalog(deps.Config.Quotas.Limits)
 	if err != nil {
 		return fmt.Errorf("quotas: NEBIUS_MOCKER_QUOTAS_LIMITS: %w", err)

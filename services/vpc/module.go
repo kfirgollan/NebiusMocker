@@ -18,6 +18,7 @@ import (
 
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/vpc/api"
 	"github.com/kfirgollan/NebiusMocker/services/vpc/dal"
 	"github.com/kfirgollan/NebiusMocker/services/vpc/domain"
@@ -26,11 +27,13 @@ import (
 // Module is the VPC service module.
 type Module struct {
 	svc *domain.Service // set by Register
+	st  store.Store     // set by Register
 }
 
 var (
 	_ mocker.Module            = (*Module)(nil)
 	_ mocker.TenantProvisioner = (*Module)(nil)
+	_ mocker.TenantPurger      = (*Module)(nil)
 )
 
 // New returns the VPC module.
@@ -48,6 +51,16 @@ func (m *Module) ProvisionTenant(ctx context.Context, scope mocker.TenantScope) 
 		}
 	}
 	return nil
+}
+
+// PurgeTenant implements mocker.TenantPurger: it removes every VPC resource of
+// the tenant's projects, including the seeded defaults and the public pool
+// that the API refuses to delete.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.st == nil {
+		return nil
+	}
+	return dal.PurgeParents(ctx, m.st, scope.ProjectIDs)
 }
 
 // Register seeds the default network, registers resource kinds and
@@ -70,6 +83,7 @@ func (m *Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps m
 		return fmt.Errorf("vpc: seed default network: %w", err)
 	}
 	m.svc = svc
+	m.st = deps.Store
 	registerKinds(deps, repos)
 	if err := peer.Provide[peer.QuotaUsageSource](deps.Peers, peer.QuotaUsageKey("vpc"), svc); err != nil {
 		return fmt.Errorf("vpc: %w", err)

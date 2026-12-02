@@ -154,3 +154,7 @@ Endpoint: `cpl.mysterybox.api.nebius.cloud:443` · Proto: [`nebius/mysterybox/v1
 | `List` | `ListSecretVersionsRequest` | `ListSecretVersionsResponse` |  |
 | `Delete` | `DeleteSecretVersionRequest` | `common.v1.Operation` | ✅ |
 | `Undelete` | `UndeleteSecretVersionRequest` | `common.v1.Operation` |  |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes every secret of its projects in any state (including scheduled for deletion) with its versions and sealed payloads.

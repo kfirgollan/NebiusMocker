@@ -23,6 +23,7 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/objstore/rustfs"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/storage/api"
 	"github.com/kfirgollan/NebiusMocker/services/storage/backend/azblob"
 	"github.com/kfirgollan/NebiusMocker/services/storage/backend/s3endpoint"
@@ -48,6 +49,7 @@ type Module struct {
 	buckets *domain.BucketService
 	invs    *domain.InventoryService
 	xfers   *domain.TransferService
+	st      store.Store
 	clk     clock.Clock
 	log     *slog.Logger
 	stop    context.CancelFunc
@@ -55,9 +57,29 @@ type Module struct {
 }
 
 var (
-	_ mocker.Module    = (*Module)(nil)
-	_ mocker.Lifecycle = (*Module)(nil)
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.Lifecycle    = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
 )
+
+// PurgeTenant implements mocker.TenantPurger: it stops the tenant's transfers,
+// deletes every bucket (in any state) with its backing object-store bucket,
+// object versions and incomplete uploads, then removes all their records.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	m.mu.Lock()
+	buckets, xfers, st := m.buckets, m.xfers, m.st
+	m.mu.Unlock()
+	if buckets == nil || st == nil {
+		return nil
+	}
+	if err := xfers.PurgeProjects(ctx, scope.ProjectIDs); err != nil {
+		return fmt.Errorf("storage: %w", err)
+	}
+	if err := buckets.PurgeProjects(ctx, scope.ProjectIDs); err != nil {
+		return fmt.Errorf("storage: %w", err)
+	}
+	return dal.PurgeParents(ctx, st, scope.ProjectIDs)
+}
 
 // Option customizes the module.
 type Option func(*Module)
@@ -145,7 +167,7 @@ func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps moc
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.buckets, m.invs, m.xfers, m.clk, m.log = svc, invs, xfers, deps.Clock, deps.Log
+	m.buckets, m.invs, m.xfers, m.st, m.clk, m.log = svc, invs, xfers, deps.Store, deps.Clock, deps.Log
 	if listen == s3Off {
 		return nil
 	}

@@ -116,6 +116,13 @@ func (f *fakeClusters) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeClusters) DeleteInProjects(_ context.Context, projects []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.items = slices.DeleteFunc(f.items, func(c *mlflowpb.Cluster) bool { return slices.Contains(projects, c.GetMetadata().GetParentId()) })
+	return nil
+}
+
 // fakeInternals is a map-backed domain.InternalsRepository.
 type fakeInternals struct {
 	mu sync.Mutex

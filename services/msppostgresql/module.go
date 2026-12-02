@@ -42,9 +42,23 @@ type Module struct {
 }
 
 var (
-	_ mocker.Module    = (*Module)(nil)
-	_ mocker.Lifecycle = (*Module)(nil)
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.Lifecycle    = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
 )
+
+// PurgeTenant implements mocker.TenantPurger: it removes every cluster and
+// backup of the tenant's projects with their backend data (containers,
+// volumes, backup and WAL archive).
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	m.mu.Lock()
+	svc := m.svc
+	m.mu.Unlock()
+	if svc == nil {
+		return nil
+	}
+	return svc.PurgeProjects(ctx, scope.ProjectIDs)
+}
 
 // New returns the Managed PostgreSQL module.
 func New() *Module { return &Module{} }

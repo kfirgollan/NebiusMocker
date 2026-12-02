@@ -401,3 +401,31 @@ func (r *NetworkBindingRepo) Delete(ctx context.Context, clusterID string) error
 	}
 	return err
 }
+
+// DeleteInProjects removes every cluster of the projects, in any state, with
+// its descendants (network binding and the backups under it).
+func (r *ClusterRepo) DeleteInProjects(ctx context.Context, projectIDs []string) error {
+	return r.st.Update(ctx, func(tx store.Tx) error {
+		return store.DeleteChildren(tx, projectIDs, domain.KindCluster)
+	})
+}
+
+// DeleteInProjects removes every backup taken in the projects, including
+// those whose source cluster record is gone (they hang off the cluster ID).
+func (r *BackupRepo) DeleteInProjects(ctx context.Context, projectIDs []string) error {
+	all, err := r.All(ctx)
+	if err != nil {
+		return err
+	}
+	return r.st.Update(ctx, func(tx store.Tx) error {
+		for _, b := range all {
+			if !slices.Contains(projectIDs, b.ProjectID) {
+				continue
+			}
+			if err := tx.Delete(kindBackup, b.Backup.GetId()); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
+		return nil
+	})
+}

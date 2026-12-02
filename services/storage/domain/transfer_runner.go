@@ -25,13 +25,23 @@ const (
 // PlanOf returns what a stored transfer does (with its secrets), whichever
 // API version it was created with.
 func (s *TransferService) PlanOf(rec *TransferRecord) (Plan, error) {
+	var (
+		p   Plan
+		err error
+	)
 	switch {
 	case rec.API == TransferAPIV1 && rec.V1.GetSpec() != nil:
-		return s.planV1(rec.V1.GetSpec())
+		p, err = s.planV1(rec.V1.GetSpec())
 	case rec.API == TransferAPIV1Alpha1 && rec.Alpha.GetSpec() != nil:
-		return s.planAlpha(rec.Alpha.GetSpec())
+		p = s.planAlpha(rec.Alpha.GetSpec())
+	default:
+		return Plan{}, errs.Internal("transfer " + rec.Metadata().GetId() + " has no spec")
 	}
-	return Plan{}, errs.Internal("transfer " + rec.Metadata().GetId() + " has no spec")
+	if err != nil {
+		return Plan{}, err
+	}
+	p.ProjectID = rec.Metadata().GetParentId()
+	return p, nil
 }
 
 func (s *TransferService) planV1(spec *storagepb.TransferSpec) (Plan, error) {
@@ -112,7 +122,7 @@ func alphaCreds(c *storagev1alpha1pb.TransferSpec_BucketCredentials) Credentials
 	return Credentials{Anonymous: true} // absent credentials are anonymous
 }
 
-func (s *TransferService) planAlpha(spec *storagev1alpha1pb.TransferSpec) (Plan, error) {
+func (s *TransferService) planAlpha(spec *storagev1alpha1pb.TransferSpec) Plan {
 	src, dst := spec.GetSource(), spec.GetDestination()
 	p := Plan{TouchUnmanaged: true}
 	p.Source = Side{
@@ -152,7 +162,7 @@ func (s *TransferService) planAlpha(spec *storagev1alpha1pb.TransferSpec) (Plan,
 	if d := spec.GetInterIterationInterval(); d != nil {
 		p.Interval = d.AsDuration()
 	}
-	return p, nil
+	return p
 }
 
 // Run is the transfer runner: it starts the iterations of ACTIVE transfers

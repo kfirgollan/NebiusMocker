@@ -183,6 +183,27 @@ func (b *Backend) DeleteBackup(ctx context.Context, clusterID, backupID string, 
 	return nil
 }
 
+// PurgeArchive removes the cluster's whole directory in the backups volume:
+// every base backup and every archived WAL segment.
+func (b *Backend) PurgeArchive(ctx context.Context, clusterID string) error {
+	vols, err := b.docker.ListVolumes(ctx, b.baseLabels())
+	if err != nil {
+		return internal("list volumes", err)
+	}
+	if !slices.Contains(vols, b.backups) {
+		return nil // no backup was ever taken
+	}
+	image := b.cfg.PostgresImages[slices.Sorted(maps.Keys(b.cfg.PostgresImages))[0]]
+	if err := b.docker.EnsureImage(ctx, image); err != nil {
+		return internal("pull image "+image, err)
+	}
+	script := "set -e\nrm -rf " + archiveDir(clusterID)
+	if err := b.runHelper(ctx, image, script, []string{b.backups + ":" + backupsDir}, nil); err != nil {
+		return internal("purge archive of "+clusterID, err)
+	}
+	return nil
+}
+
 // archiveAgeMinutes is how many whole minutes before now a WAL segment must
 // have been archived to be older than keepFrom for certain: rounded up, so a
 // segment archived within the same minute as keepFrom is kept.

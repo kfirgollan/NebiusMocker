@@ -128,6 +128,9 @@ type StopCondition struct {
 
 // Plan is what a transfer does, independent of the API version.
 type Plan struct {
+	// ProjectID is the project that owns the transfer. Managed-object marks are
+	// scoped to it: every transfer of a project shares them.
+	ProjectID   string
 	Source      Side
 	Destination Side
 	Overwrite   Overwrite
@@ -345,7 +348,7 @@ type Endpoints interface {
 // that touch_unmanaged=false leaves every other object alone. An object is
 // managed while its ETag is the one the transfer wrote.
 type ManagedObjects interface {
-	Managed(ctx context.Context, destination, key, etag string) (bool, error)
-	MarkManaged(ctx context.Context, destination, key, etag string) error
-	Forget(ctx context.Context, destination, key string) error
+	Managed(ctx context.Context, projectID, destination, key, etag string) (bool, error)
+	MarkManaged(ctx context.Context, projectID, destination, key, etag string) error
+	Forget(ctx context.Context, projectID, destination, key string) error
 }

@@ -126,6 +126,19 @@ func (f *fakeRepo[T]) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+// DeleteInProjects makes fakeRepo[*Cluster] a ClusterRepository.
+func (f *fakeRepo[T]) DeleteInProjects(_ context.Context, projects []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, v := range f.items {
+		if slices.Contains(projects, v.GetMetadata().GetParentId()) {
+			delete(f.items, id)
+		}
+	}
+	f.order = slices.DeleteFunc(f.order, func(id string) bool { _, ok := f.items[id]; return !ok })
+	return nil
+}
+
 func (f *fakeRepo[T]) len() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

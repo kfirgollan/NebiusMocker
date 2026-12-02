@@ -136,3 +136,7 @@ Endpoint: `quota-dispatcher.billing-cpl.api.nebius.cloud:443` · Proto: [`nebius
 | `Create` | `CreateQuotaAllowanceRequest` | `common.v1.Operation` | ✅ |
 | `Update` | `UpdateQuotaAllowanceRequest` | `common.v1.Operation` | ✅ |
 | `Delete` | `DeleteQuotaAllowanceRequest` | `common.v1.Operation` | ✅ |
+
+## Tenant purge
+
+Deleting a sandbox tenant removes the quota allowances parented by the tenant and by its projects.

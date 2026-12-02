@@ -19,6 +19,7 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/dns/api"
 	"github.com/kfirgollan/NebiusMocker/services/dns/dal"
 	"github.com/kfirgollan/NebiusMocker/services/dns/domain"
@@ -27,6 +28,8 @@ import (
 
 // Module is the DNS service module.
 type Module struct {
+	st store.Store // set by Register
+
 	listen string // overrides config when set
 
 	mu  sync.Mutex
@@ -34,8 +37,9 @@ type Module struct {
 }
 
 var (
-	_ mocker.Module    = (*Module)(nil)
-	_ mocker.Lifecycle = (*Module)(nil)
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
+	_ mocker.Lifecycle    = (*Module)(nil)
 )
 
 // Option customizes the module.
@@ -43,6 +47,15 @@ type Option func(*Module)
 
 // WithListen overrides NEBIUS_MOCKER_DNS_LISTEN (tests use "127.0.0.1:0" or "off").
 func WithListen(addr string) Option { return func(m *Module) { m.listen = addr } }
+
+// PurgeTenant implements mocker.TenantPurger: it removes every zones with their records of the
+// tenant's projects, whatever their state.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.st == nil {
+		return nil
+	}
+	return dal.PurgeParents(ctx, m.st, scope.ProjectIDs)
+}
 
 // New returns the DNS module.
 func New(opts ...Option) *Module {
@@ -59,6 +72,7 @@ func (*Module) Name() string { return "dns" }
 // Register wires the zone and record services, their authorization and the
 // DNS responder.
 func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+	m.st = deps.Store
 	zones := dal.NewZoneRepo(deps.Store)
 	records := dal.NewRecordRepo(deps.Store)
 	svc, err := domain.New(domain.Deps{

@@ -113,6 +113,9 @@ type ClusterRepository interface {
 	// Update fails with errs.NotFound if the cluster does not exist.
 	Update(ctx context.Context, c *mlflowpb.Cluster) error
 	Delete(ctx context.Context, id string) error
+	// DeleteInProjects removes every cluster of the projects, in any state,
+	// with its internals record; a missing one is not an error.
+	DeleteInProjects(ctx context.Context, projectIDs []string) error
 }
 
 // Internals is what the domain keeps of a cluster beyond the API resource.

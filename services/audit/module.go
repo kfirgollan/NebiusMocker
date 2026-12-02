@@ -19,6 +19,7 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
 	"github.com/kfirgollan/NebiusMocker/pkg/reqctx"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/audit/api"
 	"github.com/kfirgollan/NebiusMocker/services/audit/dal"
 	"github.com/kfirgollan/NebiusMocker/services/audit/domain"
@@ -27,12 +28,25 @@ import (
 // Module is the audit service module.
 type Module struct {
 	exports *domain.ExportService
+	st      store.Store // set by Register
 }
 
 var (
-	_ mocker.Module    = (*Module)(nil)
-	_ mocker.Lifecycle = (*Module)(nil)
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.Lifecycle    = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
 )
+
+// PurgeTenant implements mocker.TenantPurger: it removes the audit event
+// exports of the tenant and its projects. A run still scheduled for a purged
+// export finds it gone and only logs. The exported objects live in the user's
+// storage bucket and go with it.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.st == nil {
+		return nil
+	}
+	return dal.PurgeParents(ctx, m.st, append([]string{scope.TenantID}, scope.ProjectIDs...))
+}
 
 // New returns the audit module.
 func New() *Module { return &Module{} }
@@ -43,6 +57,7 @@ func (*Module) Name() string { return "audit" }
 // Register builds the audit services, installs authorization rules and
 // registers the gRPC services.
 func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+	m.st = deps.Store
 	exports := dal.NewExportRepo(deps.Store)
 	deps.Authz.RegisterKind(domain.KindExport, func(ctx context.Context, id string) (string, error) {
 		e, err := exports.Get(ctx, id)

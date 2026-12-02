@@ -130,3 +130,7 @@ Endpoint: `mlflow.msp.api.nebius.cloud:443` · Proto: [`nebius/msp/mlflow/v1alph
 | `Delete` | `DeleteClusterRequest` | `common.v1alpha1.Operation` | ✅ |
 | `Stop` | `StopClusterRequest` | `common.v1alpha1.Operation` |  |
 | `Start` | `StartClusterRequest` | `common.v1alpha1.Operation` |  |
+
+## Tenant purge
+
+When a sandbox tenant is deleted, every cluster of its projects is removed in any state: the tracking server container and volumes, its artifact access key, and the cluster and internals records. The artifacts in the user's bucket are purged by storage.

@@ -18,15 +18,30 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
+	"github.com/kfirgollan/NebiusMocker/pkg/store"
 	"github.com/kfirgollan/NebiusMocker/services/capacity/api"
 	"github.com/kfirgollan/NebiusMocker/services/capacity/dal"
 	"github.com/kfirgollan/NebiusMocker/services/capacity/domain"
 )
 
 // Module is the capacity service module.
-type Module struct{}
+type Module struct {
+	st store.Store // set by Register
+}
 
-var _ mocker.Module = (*Module)(nil)
+var (
+	_ mocker.Module       = (*Module)(nil)
+	_ mocker.TenantPurger = (*Module)(nil)
+)
+
+// PurgeTenant implements mocker.TenantPurger: it removes every capacity allowances and reservations of the
+// tenant's projects, whatever their state.
+func (m *Module) PurgeTenant(ctx context.Context, scope mocker.TenantScope) error {
+	if m.st == nil {
+		return nil
+	}
+	return dal.PurgeParents(ctx, m.st, scope.ProjectIDs)
+}
 
 // New returns the capacity module.
 func New() *Module { return &Module{} }
@@ -36,7 +51,8 @@ func (*Module) Name() string { return "capacity" }
 
 // Register wires the capacity services, their authorization and the
 // reservations capability.
-func (*Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+	m.st = deps.Store
 	catalog, err := loadCatalog(deps.Config.Capacity.BlockGroupsFile)
 	if err != nil {
 		return fmt.Errorf("capacity: %w", err)
