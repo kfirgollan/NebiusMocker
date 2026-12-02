@@ -5,7 +5,7 @@ GO        ?= go
 LINT      := $(GO) tool -modfile=tools/go.mod golangci-lint
 BIN_DIR   := bin
 
-.PHONY: all build fmt lint test e2e e2e-sandbox e2e-storage e2e-images e2e-filesystems e2e-registry e2e-mk8s e2e-msp e2e-provider-acc docker-image check hooks run tidy clean
+.PHONY: all build fmt lint test e2e e2e-sandbox e2e-isolation e2e-storage e2e-images e2e-filesystems e2e-registry e2e-mk8s e2e-msp e2e-provider-acc docker-image check hooks run tidy clean
 
 all: check
 
@@ -22,7 +22,10 @@ test: ## Unit, contract and architecture tests with the race detector
 	$(GO) test -race -shuffle=on -count=1 ./...
 
 e2e: ## End-to-end tests: real terraform + official nebius provider, official nebius CLI
-	$(GO) test -tags e2e -count=1 -v ./test/terraform/... ./test/internal/nebiuscli/... ./test/kms/... ./test/cli/... ./test/computedisk/... ./test/computeinstance/... ./test/computegpucluster/... ./test/computenvl/... ./test/computefilesystem/... ./test/audit/... ./test/sandbox/...
+	$(GO) test -tags e2e -count=1 -v ./test/terraform/... ./test/internal/nebiuscli/... ./test/kms/... ./test/cli/... ./test/computedisk/... ./test/computeinstance/... ./test/computegpucluster/... ./test/computenvl/... ./test/computefilesystem/... ./test/audit/... ./test/sandbox/... ./test/isolation/...
+
+e2e-isolation: ## Cross-tenant isolation of sandboxes with the Go SDK (Docker-free, also in e2e); S3/registry fronts run in e2e-storage/e2e-registry
+	$(GO) test -tags e2e -count=1 -v ./test/isolation/...
 
 # RustFS containers started by test/rustfsfixture carry this label. Running
 # ones may belong to a concurrent suite (the fixture itself reaps containers of
