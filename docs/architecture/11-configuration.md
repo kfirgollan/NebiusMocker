@@ -11,7 +11,7 @@ Every key has an environment form: `NEBIUS_MOCKER_` + the upper-snake path.
 | `NEBIUS_MOCKER_SERVICES` | all (all-in-one) | Comma list of areas: `iam,vpc,compute,mk8s,storage,registry,mysterybox,kms,dns,quotas,billing,capacity,msp-postgresql,msp-mlflow,ai,applications,audit,logging,maintenance,tunnel` |
 | `NEBIUS_MOCKER_LAZY` | `0` | Start modules on first request |
 | `NEBIUS_MOCKER_LISTEN` | `:4566` | Edge listener |
-| `NEBIUS_MOCKER_ADMIN_LISTEN` | `:4567` | Admin API |
+| `NEBIUS_MOCKER_ADMIN_LISTEN` | — | *Not implemented.* The admin endpoints (`/_mocker/sandboxes`, `/_mocker/oidc/`, …) are served on the edge listener |
 | `NEBIUS_MOCKER_TLS` | `off` | `off` (h2c) \| `self-signed` \| `wildcard` (mint a CA + `*.api.nebius.cloud` cert; CA exported at `/_mocker/tls/ca.pem`) \| `files` (`_CERT_FILE`/`_KEY_FILE`) |
 | `NEBIUS_MOCKER_PER_SERVICE_PORTS` | `0` | Also open one port per service |
 | `NEBIUS_MOCKER_AUTHN` | profile | `optional` \| `required` |
@@ -20,6 +20,7 @@ Every key has an environment form: `NEBIUS_MOCKER_` + the upper-snake path.
 | `NEBIUS_MOCKER_TOKEN_SECRET` | random per boot | HMAC secret of issued access tokens (at least 32 bytes). Set it explicitly for split deployments and persistence |
 | `NEBIUS_MOCKER_TOKEN_TTL` | `12h` | Access-token lifetime (`expires_in` of the token exchange) |
 | `NEBIUS_MOCKER_IAM_JWT_MAX_TTL` | `1h` | Longest `exp` (from now) accepted on service-account JWTs in the token exchange |
+| `NEBIUS_MOCKER_SANDBOX_AUTO_PROVISION` | `true` | **Implemented**: the first gRPC request with a sandbox token `nmock-sandbox:<name>` creates that sandbox (a tenant of its own) with defaults; `false` accepts sandbox tokens only for sandboxes created with `POST /_mocker/sandboxes`. Sandboxes need `NEBIUS_MOCKER_AUTHZ=enforce` ([sandboxes](../sandboxes.md)) |
 | `NEBIUS_MOCKER_IAM_FAKE_OIDC` | `true` | Serve a fake OIDC issuer at `/_mocker/oidc/<name>` on the edge port, for federated credentials ([iam.md](../services/iam.md#federated-credentials-workload-identity)). `false` removes it |
 | `NEBIUS_MOCKER_TIMING` | profile | `instant` \| `fast` \| `realistic` \| path to a durations YAML |
 | `NEBIUS_MOCKER_IDS` | `random` | `random` \| `sequential` \| `seeded:<int>` |
@@ -30,7 +31,7 @@ Every key has an environment form: `NEBIUS_MOCKER_` + the upper-snake path.
 | `NEBIUS_MOCKER_COMPUTE_PLATFORMS_FILE` | built-in (`services/compute/domain/platforms.yaml`) | **Implemented**: platform/preset catalog per region (YAML/JSON, [format](../services/compute.md#catalogs-seed)); replaces the built-in one |
 | `NEBIUS_MOCKER_BILLING_PRICES_FILE` | built-in (`services/billing/domain/prices.yaml`) | **Implemented**: billing price list (YAML/JSON, [format](../services/billing.md#price-list)): calculator unit prices, spot markets and pricing-policy price ranges; replaces the built-in one |
 | `NEBIUS_MOCKER_COMPUTE_PUBLIC_IP_RELEASE_AFTER` | `1h` | **Implemented**: how long a `STOPPED` instance keeps a dynamic public IP (`public_ip_address = {}`) before it is released (docs: more than one hour); a positive duration, on the mock clock ([compute](../services/compute.md)) |
-| `NEBIUS_MOCKER_PERSISTENCE` | `0` | Persist state across restarts |
+| `NEBIUS_MOCKER_PERSISTENCE` | `0` | *Not implemented*: all state is in memory |
 | `NEBIUS_MOCKER_DATA_DIR` | `/var/lib/nebius-mocker` | State and snapshot location |
 | `NEBIUS_MOCKER_OP_CONFLICT` | `reject` | `reject` \| `abort-previous` |
 | `NEBIUS_MOCKER_OP_RETENTION` | `168h` | Finished-operation retention (mock clock) |

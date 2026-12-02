@@ -5,7 +5,7 @@ GO        ?= go
 LINT      := $(GO) tool -modfile=tools/go.mod golangci-lint
 BIN_DIR   := bin
 
-.PHONY: all build fmt lint test e2e e2e-storage e2e-images e2e-filesystems e2e-registry e2e-mk8s e2e-msp e2e-provider-acc docker-image check hooks run tidy clean
+.PHONY: all build fmt lint test e2e e2e-sandbox e2e-storage e2e-images e2e-filesystems e2e-registry e2e-mk8s e2e-msp e2e-provider-acc docker-image check hooks run tidy clean
 
 all: check
 
@@ -22,7 +22,7 @@ test: ## Unit, contract and architecture tests with the race detector
 	$(GO) test -race -shuffle=on -count=1 ./...
 
 e2e: ## End-to-end tests: real terraform + official nebius provider, official nebius CLI
-	$(GO) test -tags e2e -count=1 -v ./test/terraform/... ./test/internal/nebiuscli/... ./test/kms/... ./test/cli/... ./test/computedisk/... ./test/computeinstance/... ./test/computegpucluster/... ./test/computenvl/... ./test/computefilesystem/... ./test/audit/...
+	$(GO) test -tags e2e -count=1 -v ./test/terraform/... ./test/internal/nebiuscli/... ./test/kms/... ./test/cli/... ./test/computedisk/... ./test/computeinstance/... ./test/computegpucluster/... ./test/computenvl/... ./test/computefilesystem/... ./test/audit/... ./test/sandbox/...
 
 # RustFS containers started by test/rustfsfixture carry this label. Running
 # ones may belong to a concurrent suite (the fixture itself reaps containers of
@@ -31,6 +31,9 @@ RUSTFS_LABEL := nebius-mocker.test=rustfs
 RUSTFS_CLEANUP := docker ps -aq --filter label=$(RUSTFS_LABEL) --filter status=exited --filter status=created | xargs docker rm -f -v >/dev/null 2>&1 || true
 # Azurite (Azure Blob Storage emulator, a transfer source) from test/azuritefixture.
 AZURITE_CLEANUP := docker ps -aq --filter label=nebius-mocker.test=azurite --filter status=exited --filter status=created | xargs docker rm -f -v >/dev/null 2>&1 || true
+
+e2e-sandbox: ## Sandboxes only: two sandboxes applied by parallel Terraform runs, the Go SDK and the nebius CLI (part of e2e)
+	$(GO) test -tags e2e -count=1 -v ./test/terraform/sandbox/... ./test/sandbox/...
 
 e2e-storage: ## RustFS/Azurite-backed tests (needs Docker); the containers are started and removed by the tests
 	@$(RUSTFS_CLEANUP); $(AZURITE_CLEANUP)

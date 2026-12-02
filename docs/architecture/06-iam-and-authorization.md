@@ -48,7 +48,7 @@ All of it can be overridden through a seed file ([11](11-configuration.md#seed-d
 
 | Principal | How it authenticates against the mocker |
 |---|---|
-| **User account** | Static dev tokens from config (`NEBIUS_MOCKER_DEV_TOKENS`). *Planned:* tokens minted via an admin API (`POST /_mocker/iam/tokens {"subject": "tenantuseraccount-…"}`) |
+| **User account** | Static dev tokens from config (`NEBIUS_MOCKER_DEV_TOKENS`), and sandbox tokens `nmock-sandbox:<name>[:editor\|:viewer]` for the admin, editor and viewer of a sandbox tenant created with `POST /_mocker/sandboxes` or on the token's first use ([sandboxes](../sandboxes.md)). There is no API that mints tokens for arbitrary users |
 | **Service account (JWT exchange)** | The real flow: the client signs an RS256 JWT with `kid=<authpublickey id>`, `iss=sub=<serviceaccount id>` and calls `TokenExchangeService/Exchange` (gRPC) or `POST /oauth2/token/exchange` (HTTP form). The mocker verifies the signature against the **public key uploaded via `AuthPublicKeyService`**, checks `exp` and key state, and returns `CreateTokenResponse{access_token, expires_in, token_type=Bearer}` |
 | **Service account (credentials file)** | The same flow. The provider's `service_account.credentials_file` is parsed client-side by gosdk, which then does the JWT exchange |
 | **Federated credentials** | *Not yet.* JWTs from external issuers are refused by name in the exchange. Planned: `subject_token_type=…:jwt` from an external OIDC issuer configured in `FederatedCredentialsService`, verified against the issuer's JWKS, with a fake OIDC issuer at `/_mocker/oidc/<name>` for tests |
@@ -66,7 +66,7 @@ random per process.
 
 The pieces live in `pkg/auth` (transport-free):
 - `auth.Issuer` mints and verifies tokens and keeps the revocation deny-list.
-- `auth.Authenticator` resolves a bearer token to a principal: a static dev token, or an issued token that verifies.
+- `auth.Authenticator` resolves a bearer token to a principal: a static dev token, a sandbox token of an existing sandbox, or an issued token that verifies.
   `interceptors.Authenticate` and the registry's docker front use it.
 - `auth.ParseAssertion`/`VerifyAssertion` check service-account JWTs.
 - `auth.ParsePublicKey` reads uploaded keys and computes their fingerprint.

@@ -253,6 +253,20 @@ psql "host=127.0.0.1 port=<port of status.connection_endpoints.private_read_writ
 Details in [docs/services/msp-postgresql.md](docs/services/msp-postgresql.md#docker-backend-real-postgresql) and
 [docs/services/msp-mlflow.md](docs/services/msp-mlflow.md#docker-backend-a-real-tracking-server).
 
+### Many agents, one mocker (sandboxes)
+
+Several test agents can share one mocker, each in a tenant of its own. Start it with `NEBIUS_MOCKER_AUTHZ=enforce`
+and give each agent a sandbox, either with the admin API or just by using a sandbox token (the first call creates it):
+
+```bash
+curl -s -X POST localhost:4566/_mocker/sandboxes -d '{"name": "agent-7"}'   # → tenant_id, project_ids, token
+# token "nmock-sandbox:agent-7" in Terraform / the Go SDK / the nebius CLI; IDs are derived from the name
+curl -s -X DELETE localhost:4566/_mocker/sandboxes/agent-7                 # purges everything, backends included
+```
+
+Sandboxes cannot see each other's resources, and the same names never collide. Details, the isolation guarantees and
+what is shared: [docs/sandboxes.md](docs/sandboxes.md).
+
 ## Development
 
 ```bash

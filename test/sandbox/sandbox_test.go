@@ -16,9 +16,17 @@ import (
 	"github.com/nebius/gosdk"
 	"github.com/nebius/gosdk/operations"
 	commonpb "github.com/nebius/gosdk/proto/nebius/common/v1"
+	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 	iampb "github.com/nebius/gosdk/proto/nebius/iam/v1"
+	kmspb "github.com/nebius/gosdk/proto/nebius/kms/v1"
+	mysteryboxpb "github.com/nebius/gosdk/proto/nebius/mysterybox/v1"
+	storagepb "github.com/nebius/gosdk/proto/nebius/storage/v1"
 	vpcpb "github.com/nebius/gosdk/proto/nebius/vpc/v1"
+	computesvc "github.com/nebius/gosdk/services/nebius/compute/v1"
 	iamsvc "github.com/nebius/gosdk/services/nebius/iam/v1"
+	kmssvc "github.com/nebius/gosdk/services/nebius/kms/v1"
+	mysteryboxsvc "github.com/nebius/gosdk/services/nebius/mysterybox/v1"
+	storagesvc "github.com/nebius/gosdk/services/nebius/storage/v1"
 	vpcsvc "github.com/nebius/gosdk/services/nebius/vpc/v1"
 
 	"github.com/kfirgollan/NebiusMocker/pkg/authz"
@@ -26,13 +34,43 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/config"
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/testkit"
+	"github.com/kfirgollan/NebiusMocker/services/ai"
+	"github.com/kfirgollan/NebiusMocker/services/applications"
+	"github.com/kfirgollan/NebiusMocker/services/audit"
+	"github.com/kfirgollan/NebiusMocker/services/billing"
+	"github.com/kfirgollan/NebiusMocker/services/capacity"
+	"github.com/kfirgollan/NebiusMocker/services/compute"
+	"github.com/kfirgollan/NebiusMocker/services/dns"
 	"github.com/kfirgollan/NebiusMocker/services/iam"
+	"github.com/kfirgollan/NebiusMocker/services/kms"
+	"github.com/kfirgollan/NebiusMocker/services/mk8s"
+	"github.com/kfirgollan/NebiusMocker/services/mspmlflow"
+	"github.com/kfirgollan/NebiusMocker/services/msppostgresql"
+	"github.com/kfirgollan/NebiusMocker/services/mysterybox"
+	"github.com/kfirgollan/NebiusMocker/services/quotas"
+	"github.com/kfirgollan/NebiusMocker/services/registry"
+	"github.com/kfirgollan/NebiusMocker/services/storage"
+	"github.com/kfirgollan/NebiusMocker/services/tunnel"
 	"github.com/kfirgollan/NebiusMocker/services/vpc"
 )
 
-// modules are the areas whose tenant purge is proven here: a delete must
-// leave zero records behind.
-func modules() []mocker.Module { return []mocker.Module{iam.New()} }
+// modules are every area of the all-in-one binary: a sandbox delete must
+// leave zero records behind in all of them.
+func modules() []mocker.Module {
+	return []mocker.Module{
+		iam.New(), compute.New(), registry.New(), kms.New(), storage.New(), mysterybox.New(), vpc.New(), ai.New(),
+		audit.New(), dns.New(), mk8s.New(), applications.New(), tunnel.New(), capacity.New(), billing.New(),
+		quotas.New(), mspmlflow.New(), msppostgresql.New(),
+	}
+}
+
+// localListeners moves the data-plane listeners to free loopback ports.
+func localListeners(c *config.Config) {
+	c.Storage.S3Listen = "127.0.0.1:0"
+	c.AI.Listen = "127.0.0.1:0"
+	c.AI.TCPListen = "127.0.0.1:0"
+	c.DNS.Listen = "127.0.0.1:0"
+}
 
 func start(t *testing.T, opts ...testkit.Option) *testkit.Instance {
 	t.Helper()
@@ -41,7 +79,9 @@ func start(t *testing.T, opts ...testkit.Option) *testkit.Instance {
 
 func startWith(t *testing.T, mods []mocker.Module, opts ...testkit.Option) *testkit.Instance {
 	t.Helper()
-	opts = append([]testkit.Option{testkit.WithAuthz(authz.ModeEnforce), testkit.WithAuthnRequired()}, opts...)
+	opts = append([]testkit.Option{
+		testkit.WithAuthz(authz.ModeEnforce), testkit.WithAuthnRequired(), testkit.WithConfig(localListeners),
+	}, opts...)
 	return testkit.StartT(t, mods, opts...)
 }
 
@@ -71,6 +111,31 @@ func md(parent, name string) *commonpb.ResourceMetadata {
 func workload(t *testing.T, sdk *gosdk.SDK, sb testkit.Sandbox) string {
 	t.Helper()
 	ctx := t.Context()
+	netID := done(t)(vpcsvc.NewNetworkService(sdk).Create(ctx, &vpcpb.CreateNetworkRequest{
+		Metadata: md(sb.ProjectID, "net"), Spec: &vpcpb.NetworkSpec{},
+	}))
+	done(t)(vpcsvc.NewSubnetService(sdk).Create(ctx, &vpcpb.CreateSubnetRequest{
+		Metadata: md(sb.ProjectID, "subnet"), Spec: &vpcpb.SubnetSpec{NetworkId: netID},
+	}))
+	done(t)(computesvc.NewDiskService(sdk).Create(ctx, &computepb.CreateDiskRequest{
+		Metadata: md(sb.ProjectID, "data"),
+		Spec: &computepb.DiskSpec{
+			Type: computepb.DiskSpec_NETWORK_SSD, Size: &computepb.DiskSpec_SizeGibibytes{SizeGibibytes: 16},
+		},
+	}))
+	done(t)(kmssvc.NewSymmetricKeyService(sdk).Create(ctx, &kmspb.CreateSymmetricKeyRequest{
+		Metadata: md(sb.ProjectID, "key"), Spec: &kmspb.SymmetricKeySpec{Algorithm: kmspb.SymmetricAlgorithm_AES_256},
+	}))
+	done(t)(mysteryboxsvc.NewSecretService(sdk).Create(ctx, &mysteryboxpb.CreateSecretRequest{
+		Metadata: md(sb.ProjectID, "secret"),
+		Spec: &mysteryboxpb.SecretSpec{SecretVersion: &mysteryboxpb.SecretVersionSpec{Payload: []*mysteryboxpb.Payload{{
+			Key: "password", Payload: &mysteryboxpb.Payload_StringValue{StringValue: "s3cret"},
+		}}}},
+	}))
+	// Bucket names are global, as in S3.
+	done(t)(storagesvc.NewBucketService(sdk).Create(ctx, &storagepb.CreateBucketRequest{
+		Metadata: md(sb.ProjectID, sb.Name+"-bucket"), Spec: &storagepb.BucketSpec{},
+	}))
 	saID := done(t)(iamsvc.NewServiceAccountService(sdk).Create(ctx, &iampb.CreateServiceAccountRequest{
 		Metadata: md(sb.ProjectID, "robot"), Spec: &iampb.ServiceAccountSpec{},
 	}))
