@@ -24,9 +24,14 @@ import (
 )
 
 // Module is the VPC service module.
-type Module struct{}
+type Module struct {
+	svc *domain.Service // set by Register
+}
 
-var _ mocker.Module = (*Module)(nil)
+var (
+	_ mocker.Module            = (*Module)(nil)
+	_ mocker.TenantProvisioner = (*Module)(nil)
+)
 
 // New returns the VPC module.
 func New() *Module { return &Module{} }
@@ -34,9 +39,20 @@ func New() *Module { return &Module{} }
 // Name implements mocker.Module.
 func (*Module) Name() string { return "vpc" }
 
+// ProvisionTenant seeds the default pools, network and subnet of every
+// project in scope, as for the default project (a sandbox's projects).
+func (m *Module) ProvisionTenant(ctx context.Context, scope mocker.TenantScope) error {
+	for _, p := range scope.ProjectIDs {
+		if err := m.svc.Networks().SeedDefault(ctx, p); err != nil {
+			return fmt.Errorf("vpc: seed default network of %s: %w", p, err)
+		}
+	}
+	return nil
+}
+
 // Register seeds the default network, registers resource kinds and
 // authorization rules, and registers the VPC gRPC services.
-func (*Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+func (m *Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
 	repos := dal.NewRepos(deps.Store)
 	svc, err := domain.New(domain.Deps{
 		Repos: repos, Ops: deps.Ops, IDs: deps.IDs, Clock: deps.Clock, Hierarchy: deps.Authz,
@@ -53,6 +69,7 @@ func (*Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps moc
 	if err := svc.Networks().SeedDefault(ctx, deps.Config.ProjectID); err != nil {
 		return fmt.Errorf("vpc: seed default network: %w", err)
 	}
+	m.svc = svc
 	registerKinds(deps, repos)
 	if err := peer.Provide[peer.QuotaUsageSource](deps.Peers, peer.QuotaUsageKey("vpc"), svc); err != nil {
 		return fmt.Errorf("vpc: %w", err)
