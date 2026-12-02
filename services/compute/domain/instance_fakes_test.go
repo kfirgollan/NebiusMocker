@@ -441,13 +441,15 @@ const (
 // (default catalog, eu-north1) and a real DiskService over the same fake
 // disk repository the instance transactions write to.
 type instFixture struct {
-	ctx   context.Context //nolint:containedctx // test fixture: the context is the running test's t.Context()
-	svc   *InstanceService
-	ds    *DiskService
-	repo  *fakeInstanceRepo
-	disks *fakeDisks
-	net   *fakeNet
-	gpu   *fakeGpu
+	// projects resolves parents; tests move projects or resources into another tenant.
+	projects fakeParents
+	ctx      context.Context //nolint:containedctx // test fixture: the context is the running test's t.Context()
+	svc      *InstanceService
+	ds       *DiskService
+	repo     *fakeInstanceRepo
+	disks    *fakeDisks
+	net      *fakeNet
+	gpu      *fakeGpu
 	// nvl holds testNVLGroup (GB200, size 2, testProject); NVL membership
 	// is the real NVLMembers over it.
 	nvl *fakeNVLGroups
@@ -484,8 +486,9 @@ func newInstFixture(t *testing.T) *instFixture {
 		t.Fatal(err)
 	}
 	f := &instFixture{
-		ctx:   t.Context(),
-		disks: &fakeDisks{}, net: newFakeNet(), gpu: newFakeGpu("computegpucluster-e00c1"), fs: newFakeFS("computefilesystem-e00f1", "computefilesystem-e00f2"),
+		projects: projects,
+		ctx:      t.Context(),
+		disks:    &fakeDisks{}, net: newFakeNet(), gpu: newFakeGpu("computegpucluster-e00c1"), fs: newFakeFS("computefilesystem-e00f1", "computefilesystem-e00f2"),
 		nodes: &fakeNodes{}, res: newFakeReservations(), pricing: newFakePricing(),
 		images: &fakeImageLookup{public: map[string]bool{PublicProjectID("e00"): true}},
 		perms:  &fakePerms{deny: map[string]bool{}}, ops: &deferOps{}, idx: &fakeOpIndex{},
@@ -521,3 +524,19 @@ func newInstFixture(t *testing.T) *instFixture {
 type noNetwork struct{}
 
 func (noNetwork) NetworkInterfaces() (peer.NetworkInterfaces, bool) { return nil, false }
+
+// Root: every ID is in the default tenant (see fakeProjects.Root).
+// Unknown IDs are too; known ones walk up their parents to the tenant.
+func (f fakeParents) Root(_ context.Context, id string) (string, error) {
+	for range 8 {
+		p, ok := f[id]
+		if !ok {
+			return "tenant-e00mock0000000000default", nil
+		}
+		if _, ok := f[p]; !ok {
+			return p, nil
+		}
+		id = p
+	}
+	return "", errs.NotFound(id)
+}

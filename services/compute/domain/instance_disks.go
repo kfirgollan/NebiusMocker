@@ -14,6 +14,7 @@ import (
 	commonpb "github.com/nebius/gosdk/proto/nebius/common/v1"
 	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 )
 
@@ -78,6 +79,14 @@ func (s *InstanceService) planDisks(ctx context.Context, inst *computepb.Instanc
 		return diskPlan{}, errs.BadRequest(errs.Violation{
 			Field: "spec.boot_disk", Message: "the boot disk cannot be detached or replaced; recreate the instance to change it",
 		})
+	}
+	for _, sl := range slots {
+		if sl.id == "" {
+			continue
+		}
+		if err := authz.RequireSameTenant(ctx, s.d.Projects, sl.id, inst.GetMetadata().GetParentId()); err != nil {
+			return diskPlan{}, fmt.Errorf("%s: %w", sl.field, err)
+		}
 	}
 	for i := range slots {
 		if slots[i].id == "" {

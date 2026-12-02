@@ -274,6 +274,12 @@ type diskFixture struct {
 
 func newDiskFixture(t *testing.T) *diskFixture {
 	t.Helper()
+	return newDiskFixtureWith(t, fakeProjects{testProject: true, otherProject: true})
+}
+
+// newDiskFixtureWith is newDiskFixture over a chosen project and tenant resolver.
+func newDiskFixtureWith(t *testing.T, projects Projects) *diskFixture {
+	t.Helper()
 	f := &diskFixture{
 		disks: &fakeDisks{}, snaps: &fakeSnapshots{}, ops: &deferOps{}, idx: &fakeOpIndex{},
 		images: &fakeImageLookup{public: map[string]bool{PublicProjectID("e00"): true}},
@@ -281,7 +287,7 @@ func newDiskFixture(t *testing.T) *diskFixture {
 	}
 	deps := DiskDeps{
 		Disks: f.disks, Snapshots: f.snaps, Images: f.images, OpIndex: f.idx,
-		Projects: fakeProjects{testProject: true, otherProject: true},
+		Projects: projects,
 		Ops:      f.ops, IDs: &fakeIDs{}, Clock: f.clk, Quota: f.gate,
 	}
 	var err error

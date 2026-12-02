@@ -7,6 +7,7 @@ import (
 
 	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
 )
@@ -76,6 +77,9 @@ func (s *InstanceService) checkPricingPolicy(ctx context.Context, projectID stri
 	id := next.GetSpotPricingPolicy().GetId()
 	if id == "" || id == prev.GetSpotPricingPolicy().GetId() {
 		return nil
+	}
+	if err := authz.RequireSameTenant(ctx, s.d.Projects, id, projectID); err != nil {
+		return policyNotFound(id, err)
 	}
 	pol, err := s.pricingPolicy(ctx, id)
 	if err != nil {

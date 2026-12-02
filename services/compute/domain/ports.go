@@ -59,6 +59,10 @@ type IDGenerator interface {
 type Projects interface {
 	// Parent returns the parent of id, or errs.NotFound if id does not exist.
 	Parent(ctx context.Context, id string) (string, error)
+	// Root returns the tenant of id (its top-most ancestor), or errs.NotFound.
+	// References by ID to other resources are checked against it
+	// (authz.RequireSameTenant).
+	Root(ctx context.Context, id string) (string, error)
 }
 
 // BlobInfo describes a stored object.

@@ -283,3 +283,9 @@ func newFixture(t *testing.T) *fixture {
 	f.svc = svc
 	return f
 }
+
+// Root: every ID is in the default tenant, so same-tenant references reach
+// the checks behind the tenant check.
+func (f fakeProjects) Root(_ context.Context, _ string) (string, error) {
+	return "tenant-e00mock0000000000default", nil
+}

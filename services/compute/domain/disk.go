@@ -15,6 +15,7 @@ import (
 	commonpb "github.com/nebius/gosdk/proto/nebius/common/v1"
 	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/clock"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
@@ -342,11 +343,17 @@ func (s *DiskService) resolveSource(ctx context.Context, parentID string, spec *
 		if err != nil {
 			return diskSource{}, fmt.Errorf("source image: %w", err)
 		}
+		if err := s.requireImageTenant(ctx, img, parentID); err != nil {
+			return diskSource{}, fmt.Errorf("source image: %w", err)
+		}
 		return s.imageSource(img, parentID, "spec.source_image_id")
 	case *computepb.DiskSpec_SourceImageFamily:
 		family := src.SourceImageFamily
 		if family.GetImageFamily() == "" {
 			return diskSource{}, errs.BadRequest(errs.Violation{Field: "spec.source_image_family.image_family", Message: "required"})
+		}
+		if err := s.requireFamilyTenant(ctx, family, parentID); err != nil {
+			return diskSource{}, fmt.Errorf("source image family: %w", err)
 		}
 		img, err := s.d.Images.GetLatestByFamily(ctx, family.GetImageFamily(), family.GetParentId())
 		if err != nil {
@@ -359,21 +366,58 @@ func (s *DiskService) resolveSource(ctx context.Context, parentID string, spec *
 		}
 		return s.imageSource(img, parentID, "spec.source_image_family")
 	case *computepb.DiskSpec_SourceSnapshotId:
-		snap, err := s.d.Snapshots.Get(ctx, src.SourceSnapshotId)
-		if err != nil {
-			return diskSource{}, fmt.Errorf("source snapshot: %w", err)
-		}
-		if err := checkSnapshotUsable(snap, parentID); err != nil {
-			return diskSource{}, err
-		}
-		return diskSource{
-			snapshotID: snap.GetMetadata().GetId(),
-			minSize:    snap.GetStatus().GetContentSizeBytes(),
-			arch:       diskArchFromSnapshot(snap.GetStatus().GetSourceCpuArchitecture()),
-		}, nil
+		return s.snapshotSource(ctx, parentID, src.SourceSnapshotId)
 	default:
 		return diskSource{}, errs.BadRequest(errs.Violation{Field: "spec.source", Message: "unknown source"})
 	}
+}
+
+// snapshotSource resolves a source snapshot of the caller's tenant.
+func (s *DiskService) snapshotSource(ctx context.Context, parentID, id string) (diskSource, error) {
+	if err := authz.RequireSameTenant(ctx, s.d.Projects, id, parentID); err != nil {
+		return diskSource{}, fmt.Errorf("source snapshot: %w", err)
+	}
+	snap, err := s.d.Snapshots.Get(ctx, id)
+	if err != nil {
+		return diskSource{}, fmt.Errorf("source snapshot: %w", err)
+	}
+	if err := checkSnapshotUsable(snap, parentID); err != nil {
+		return diskSource{}, err
+	}
+	return diskSource{
+		snapshotID: snap.GetMetadata().GetId(),
+		minSize:    snap.GetStatus().GetContentSizeBytes(),
+		arch:       diskArchFromSnapshot(snap.GetStatus().GetSourceCpuArchitecture()),
+	}, nil
+}
+
+// requireFamilyTenant answers a family whose project is in another tenant like
+// a family with no image in that project. Public-images projects stay visible.
+func (s *DiskService) requireFamilyTenant(ctx context.Context, family *computepb.SourceImageFamily, parentID string) error {
+	fp := family.GetParentId()
+	if fp == "" || fp == parentID || s.d.Images.IsPublicProject(fp) {
+		return nil
+	}
+	if err := authz.RequireSameTenant(ctx, s.d.Projects, fp, parentID); err != nil {
+		if !errs.IsKind(err, errs.KindNotFound) {
+			return err
+		}
+		return &errs.Error{
+			Kind: errs.KindNotFound, ResourceID: family.GetImageFamily(),
+			Message: fmt.Sprintf("no image of family %q in %s", family.GetImageFamily(), fp),
+		}
+	}
+	return nil
+}
+
+// requireImageTenant hides an image of another tenant exactly like a missing
+// one. Images of the public-images projects are visible to every tenant.
+func (s *DiskService) requireImageTenant(ctx context.Context, img *computepb.Image, parentID string) error {
+	imgParent := img.GetMetadata().GetParentId()
+	if imgParent == parentID || s.d.Images.IsPublicProject(imgParent) {
+		return nil
+	}
+	return authz.RequireSameTenant(ctx, s.d.Projects, img.GetMetadata().GetId(), parentID)
 }
 
 func (s *DiskService) imageSource(img *computepb.Image, parentID, field string) (diskSource, error) {

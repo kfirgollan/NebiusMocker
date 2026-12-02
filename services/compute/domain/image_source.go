@@ -9,6 +9,7 @@ import (
 
 	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 )
 
@@ -129,6 +130,9 @@ func (s *ImageService) checkStorageSource(ctx context.Context, projectID string,
 // locked for deletion and for read-write operations while image is being
 // created"; the lock is released when the import finishes (unlockSource).
 func (s *ImageService) lockDisk(ctx context.Context, img *computepb.Image, src *imageSource) (computepb.ImageSpec_CPUArchitecture, error) {
+	if err := authz.RequireSameTenant(ctx, s.projects, src.diskID, img.GetMetadata().GetParentId()); err != nil {
+		return 0, fmt.Errorf("source disk %s: %w", src.diskID, err)
+	}
 	d, err := s.locks.LockForImage(ctx, src.diskID, img.GetMetadata().GetParentId(), img.GetMetadata().GetId())
 	if err != nil {
 		return 0, fmt.Errorf("source disk %s: %w", src.diskID, err)
@@ -152,6 +156,9 @@ func (s *ImageService) unlockSource(ctx context.Context, imageID string, src *im
 // still exists (a disk made from the image must be at least that big), else
 // after the snapshot's content.
 func (s *ImageService) resolveSnapshot(ctx context.Context, parentID string, src *imageSource) (computepb.ImageSpec_CPUArchitecture, error) {
+	if err := authz.RequireSameTenant(ctx, s.projects, src.snapshotID, parentID); err != nil {
+		return 0, fmt.Errorf("source disk snapshot %s: %w", src.snapshotID, err)
+	}
 	snap, err := s.disks.Snapshot(ctx, src.snapshotID)
 	if err != nil {
 		return 0, fmt.Errorf("source disk snapshot %s: %w", src.snapshotID, err)

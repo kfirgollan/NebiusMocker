@@ -15,6 +15,7 @@ import (
 	commonpb "github.com/nebius/gosdk/proto/nebius/common/v1"
 	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
 	"github.com/kfirgollan/NebiusMocker/pkg/reqctx"
@@ -202,6 +203,9 @@ func (s *SnapshotService) newSnapshot(ctx context.Context, cmd CreateSnapshotCmd
 	}
 	if _, err := s.d.Projects.Parent(ctx, parentID); err != nil {
 		return nil, fmt.Errorf("snapshot parent %s: %w", parentID, err)
+	}
+	if err := authz.RequireSameTenant(ctx, s.d.Projects, spec.GetSourceDiskId(), parentID); err != nil {
+		return nil, fmt.Errorf("source disk: %w", err)
 	}
 	disk, err := s.d.Disks.Get(ctx, spec.GetSourceDiskId())
 	if err != nil {

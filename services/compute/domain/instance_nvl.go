@@ -7,6 +7,7 @@ import (
 
 	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 )
 
@@ -26,6 +27,15 @@ func (s *InstanceService) joinNVLGroup(ctx context.Context, inst *computepb.Inst
 	groupID := inst.GetSpec().GetNvlInstanceGroupId()
 	if groupID == "" {
 		return nil
+	}
+	if err := authz.RequireSameTenant(ctx, s.d.Projects, groupID, inst.GetMetadata().GetParentId()); err != nil {
+		if !errs.IsKind(err, errs.KindNotFound) {
+			return err
+		}
+		return &errs.Error{
+			Kind: errs.KindNotFound, ResourceID: groupID,
+			Message: fmt.Sprintf("%s: nvl instance group %s not found", nvlGroupField, groupID),
+		}
 	}
 	return s.d.NVLGroups.Join(ctx, groupID, inst.GetMetadata().GetId(), inst.GetMetadata().GetParentId(),
 		inst.GetSpec().GetResources().GetPlatform())

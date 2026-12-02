@@ -7,6 +7,7 @@ import (
 
 	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 )
 
@@ -108,6 +109,9 @@ func (s *InstanceService) checkServiceAccount(ctx context.Context, projectID, id
 	if !strings.HasPrefix(id, kindServiceAccount+"-") {
 		return errs.BadRequest(errs.Violation{Field: field, Message: "must be a service account ID"})
 	}
+	if err := authz.RequireSameTenant(ctx, s.d.Projects, id, projectID); err != nil {
+		return fmt.Errorf("%s: %w", field, err)
+	}
 	parent, err := s.d.Projects.Parent(ctx, id)
 	if err != nil {
 		return fmt.Errorf("%s: %w", field, err)
@@ -143,6 +147,9 @@ func (s *InstanceService) checkNICs(ctx context.Context, projectID string, spec 
 			return errs.BadRequest(errs.Violation{Field: field + ".subnet_id", Message: "required"})
 		}
 		names[nic.GetName()] = true
+		if err := authz.RequireSameTenant(ctx, s.d.Projects, nic.GetSubnetId(), projectID); err != nil {
+			return fmt.Errorf("%s.subnet_id: %w", field, err)
+		}
 		sn, err := net.Subnet(ctx, nic.GetSubnetId())
 		if err != nil {
 			return fmt.Errorf("%s.subnet_id: %w", field, err)

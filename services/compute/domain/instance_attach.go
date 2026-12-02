@@ -7,6 +7,7 @@ import (
 
 	computepb "github.com/nebius/gosdk/proto/nebius/compute/v1"
 
+	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 )
 
@@ -62,6 +63,16 @@ func (s *InstanceService) attachFilesystems(ctx context.Context, inst *computepb
 		if had[fsID] != nil {
 			continue
 		}
+		if err := authz.RequireSameTenant(ctx, s.d.Projects, fsID, project); err != nil {
+			if !errs.IsKind(err, errs.KindNotFound) {
+				return nil, err
+			}
+			err = &errs.Error{
+				Kind: errs.KindNotFound, ResourceID: fsID,
+				Message: fmt.Sprintf("spec.filesystems[%d].existing_filesystem.id: filesystem %s not found", i, fsID),
+			}
+			return nil, errors.Join(err, s.detachFilesystems(ctx, id, added))
+		}
 		if err := s.d.Filesystems.Attach(ctx, fsID, id, project, fs.GetAttachMode()); err != nil {
 			err = rebaseFields(err, "spec.filesystems.", fmt.Sprintf("spec.filesystems[%d].", i))
 			return nil, errors.Join(err, s.detachFilesystems(ctx, id, added))
@@ -97,6 +108,15 @@ func (s *InstanceService) joinGpuCluster(ctx context.Context, inst *computepb.In
 	clusterID := inst.GetSpec().GetGpuCluster().GetId()
 	if clusterID == "" {
 		return nil
+	}
+	if err := authz.RequireSameTenant(ctx, s.d.Projects, clusterID, inst.GetMetadata().GetParentId()); err != nil {
+		if !errs.IsKind(err, errs.KindNotFound) {
+			return err
+		}
+		return &errs.Error{
+			Kind: errs.KindNotFound, ResourceID: clusterID,
+			Message: fmt.Sprintf("%s: gpu cluster %s not found", gpuClusterField, clusterID),
+		}
 	}
 	path, err := s.d.GpuClusters.Join(ctx, clusterID, inst.GetMetadata().GetId(), inst.GetMetadata().GetParentId(),
 		inst.GetSpec().GetResources().GetPlatform())
