@@ -85,6 +85,9 @@ mock's choice is marked *(mock)*.
 - `STATE_CONTAINER_DELETED` allowances: a project with an allowance cannot be deleted (it is not empty), so the state
   never occurs.
 - An admin API to add block groups at runtime: change the catalog file and restart.
+- Block groups for sandbox tenants (`/_mocker/sandboxes`): the catalog only seeds the default tenant, so a sandbox lists
+  no block groups and its instances never draw from one. Isolation holds: a sandbox cannot see or use the default
+  tenant's groups.
 
 ## Overview
 
