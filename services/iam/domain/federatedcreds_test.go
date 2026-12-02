@@ -96,7 +96,7 @@ func newFedCredFixture(t *testing.T) *fedCredFixture {
 	repo := &fakeFedCredRepo{}
 	svc, err := domain.NewFederatedCredentialsService(domain.FederatedCredentialsDeps{
 		Credentials: repo, ServiceAccounts: f.sar, Projects: fakeProjects{}, Ops: inlineOps{}, IDs: &seqIDs{n: 60},
-		Clock: f.clk, Revoker: f.rev,
+		Clock: f.clk, Revoker: f.rev, Hierarchy: f.hier,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -360,5 +360,28 @@ func TestNewFederatedCredentialsServiceRequiresDeps(t *testing.T) {
 	t.Parallel()
 	if _, err := domain.NewFederatedCredentialsService(domain.FederatedCredentialsDeps{}); err == nil {
 		t.Error("NewFederatedCredentialsService with no deps succeeded")
+	}
+}
+
+func TestFederatedCredentialsForeignTenantSubjectIsNotFound(t *testing.T) {
+	t.Parallel()
+	f := newFedCredFixture(t)
+	f.sar.items = append(f.sar.items, &iampb.ServiceAccount{Metadata: &commonpb.ResourceMetadata{Id: "serviceaccount-e00foreign", ParentId: "project-e00foreign"}})
+	f.hier.roots["serviceaccount-e00foreign"] = otherTenantID
+	_, err := f.svc.Create(t.Context(), domain.CreateFederatedCredentialsCmd{
+		Metadata: &commonpb.ResourceMetadata{ParentId: projectID, Name: "x"},
+		Spec:     f.spec("https://issuer.example", "", "ci"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := f.spec("https://issuer.example", "", "ci")
+	spec.SubjectId = "serviceaccount-e00foreign"
+	_, err = f.svc.Create(t.Context(), domain.CreateFederatedCredentialsCmd{Metadata: &commonpb.ResourceMetadata{ParentId: projectID, Name: "y"}, Spec: spec})
+	if errs.KindOf(err) != errs.KindNotFound {
+		t.Fatalf("kind %v, want NotFound (%v)", errs.KindOf(err), err)
+	}
+	if strings.Contains(err.Error(), "project-e00foreign") || strings.Contains(err.Error(), otherTenantID) {
+		t.Fatalf("error leaks the other tenant: %v", err)
 	}
 }

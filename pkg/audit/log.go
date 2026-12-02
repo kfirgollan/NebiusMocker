@@ -122,3 +122,24 @@ func (l *Log) snapshot(after uint64) []*Entry {
 	}
 	return out
 }
+
+// PurgeTenant removes the events whose resource hierarchy starts at tenantID
+// (a deleted sandbox tenant) and returns how many. The remaining events keep
+// their Seq, so paging cursors stay valid.
+func (l *Log) PurgeTenant(tenantID string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	kept := make([]*Entry, 0, l.size)
+	for i := range l.size {
+		e := l.buf[(l.head+i)%len(l.buf)]
+		if h := e.Fields.HierarchyIDs; len(h) > 0 && h[0] == tenantID {
+			continue
+		}
+		kept = append(kept, e)
+	}
+	removed := l.size - len(kept)
+	clear(l.buf)
+	copy(l.buf, kept)
+	l.head, l.size = 0, len(kept)
+	return removed
+}

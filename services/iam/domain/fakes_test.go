@@ -104,3 +104,20 @@ func (h fakeHierarchy) Root(_ context.Context, id string) (string, error) {
 	}
 	return tenantID, nil
 }
+
+// otherTenantID is a second tenant for cross-tenant tests.
+const otherTenantID = "tenant-e00other0000000000001"
+
+// tenantMap is a Hierarchy where every ID belongs to tenantID unless roots
+// says otherwise (an empty root means the ID is not registered).
+type tenantMap struct{ roots map[string]string }
+
+func (h tenantMap) Root(_ context.Context, id string) (string, error) {
+	if r, ok := h.roots[id]; ok {
+		if r == "" {
+			return "", errs.NotFound(id)
+		}
+		return r, nil
+	}
+	return tenantID, nil
+}

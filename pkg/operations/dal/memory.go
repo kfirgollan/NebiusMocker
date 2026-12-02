@@ -74,3 +74,30 @@ func compareStrings(a, b string) int {
 		return 0
 	}
 }
+
+// Select returns copies of the operations match accepts, in no particular order.
+func (m *Memory) Select(_ context.Context, match func(*operations.Operation) bool) ([]*operations.Operation, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []*operations.Operation
+	for _, op := range m.ops {
+		if c := *op; match(&c) {
+			out = append(out, &c)
+		}
+	}
+	return out, nil
+}
+
+// DeleteWhere removes the operations match accepts and returns how many.
+func (m *Memory) DeleteWhere(_ context.Context, match func(*operations.Operation) bool) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for id, op := range m.ops {
+		if c := *op; match(&c) {
+			delete(m.ops, id)
+			n++
+		}
+	}
+	return n, nil
+}

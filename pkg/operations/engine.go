@@ -126,6 +126,27 @@ func (e *Engine) ListByResource(ctx context.Context, resourceID string) ([]*Oper
 	return ops, nil
 }
 
+// Running returns the unfinished operations match accepts (e.g. the
+// operations of one tenant's resources, before that tenant is purged).
+func (e *Engine) Running(ctx context.Context, match func(*Operation) bool) ([]*Operation, error) {
+	ops, err := e.repo.Select(ctx, func(op *Operation) bool { return !op.Done() && match(op) })
+	if err != nil {
+		return nil, fmt.Errorf("select running operations: %w", err)
+	}
+	return ops, nil
+}
+
+// Purge forgets the finished operations match accepts and returns how many
+// it removed. Running operations are kept: they still hold their resource's
+// lock and would be written back when they finish.
+func (e *Engine) Purge(ctx context.Context, match func(*Operation) bool) (int, error) {
+	n, err := e.repo.DeleteWhere(ctx, func(op *Operation) bool { return op.Done() && match(op) })
+	if err != nil {
+		return 0, fmt.Errorf("purge operations: %w", err)
+	}
+	return n, nil
+}
+
 func (e *Engine) lock(resourceID string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()

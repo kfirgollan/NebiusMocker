@@ -20,20 +20,28 @@ type ServiceAccountGetter interface {
 	Get(ctx context.Context, id string) (*iampb.ServiceAccount, error)
 }
 
+// TenantUserAccountGetter reads tenant user accounts (satisfied by
+// *dal.TenantUserAccountRepo).
+type TenantUserAccountGetter interface {
+	Get(ctx context.Context, id string) (*iampb.TenantUserAccount, error)
+}
+
 // ProfileHandler implements nebius.iam.v1.ProfileService.
 type ProfileHandler struct {
 	iampb.UnimplementedProfileServiceServer
 	tenantID, projectID string
 	sas                 ServiceAccountGetter
+	users               TenantUserAccountGetter
 }
 
 var _ iampb.ProfileServiceServer = (*ProfileHandler)(nil)
 
-// NewProfileHandler returns a handler that places user principals in the
-// given default tenant and project, and reports service-account callers as
-// the service account stored in sas.
-func NewProfileHandler(tenantID, projectID string, sas ServiceAccountGetter) *ProfileHandler {
-	return &ProfileHandler{tenantID: tenantID, projectID: projectID, sas: sas}
+// NewProfileHandler returns a handler that reports a user caller in the
+// tenant of its tenant user account (from users), falling back to the given
+// default tenant and project for principals that have no account, and
+// reports service-account callers as the service account stored in sas.
+func NewProfileHandler(tenantID, projectID string, sas ServiceAccountGetter, users TenantUserAccountGetter) *ProfileHandler {
+	return &ProfileHandler{tenantID: tenantID, projectID: projectID, sas: sas, users: users}
 }
 
 // Get returns the caller's own profile.
@@ -49,7 +57,17 @@ func (h *ProfileHandler) Get(ctx context.Context, _ *iampb.GetProfileRequest) (*
 		}
 		// A static dev token may name a service account that was never created.
 	}
-	return domain.Profile(id, h.tenantID, h.projectID), nil
+	tenantID := h.tenantID
+	if strings.HasPrefix(id, domain.KindTenantUserAccount+"-") {
+		tua, err := h.users.Get(ctx, id)
+		switch {
+		case err == nil:
+			tenantID = tua.GetMetadata().GetParentId() // e.g. a sandbox tenant
+		case !errs.IsKind(err, errs.KindNotFound):
+			return nil, serviceerror.FromDomain(ctx, err)
+		}
+	}
+	return domain.Profile(id, tenantID, h.projectID), nil
 }
 
 // RegisterProfileAuthzRule lets every authenticated caller read its own profile.

@@ -76,6 +76,10 @@ type Repository interface {
 	Put(ctx context.Context, op *Operation) error
 	Get(ctx context.Context, id string) (*Operation, error)
 	ListByResource(ctx context.Context, resourceID string) ([]*Operation, error)
+	// Select returns the operations match accepts.
+	Select(ctx context.Context, match func(*Operation) bool) ([]*Operation, error)
+	// DeleteWhere removes the operations match accepts and returns how many.
+	DeleteWhere(ctx context.Context, match func(*Operation) bool) (int, error)
 }
 
 // IDGenerator creates operation IDs.

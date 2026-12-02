@@ -38,6 +38,7 @@ type AccessKeyService struct {
 	clk      clock.Clock
 	material KeyMaterial
 	peers    *peer.Directory
+	hier     Hierarchy
 }
 
 var _ peer.AccessKeys = (*AccessKeyService)(nil)
@@ -56,11 +57,12 @@ type AccessKeyDeps struct {
 	Clock           clock.Clock
 	Material        KeyMaterial
 	Peers           *peer.Directory
+	Hierarchy       Hierarchy
 }
 
 // NewAccessKeyService wires an AccessKeyService.
 func NewAccessKeyService(d AccessKeyDeps) (*AccessKeyService, error) {
-	if d.AccessKeys == nil || d.ServiceAccounts == nil || d.Projects == nil || d.Ops == nil || d.IDs == nil || d.Clock == nil {
+	if d.AccessKeys == nil || d.ServiceAccounts == nil || d.Projects == nil || d.Hierarchy == nil || d.Ops == nil || d.IDs == nil || d.Clock == nil {
 		return nil, errors.New("iam: access key service dependencies must not be nil")
 	}
 	if d.Material == nil {
@@ -68,7 +70,7 @@ func NewAccessKeyService(d AccessKeyDeps) (*AccessKeyService, error) {
 	}
 	return &AccessKeyService{
 		keys: d.AccessKeys, sas: d.ServiceAccounts, projects: d.Projects,
-		ops: d.Ops, ids: d.IDs, clk: d.Clock, material: d.Material, peers: d.Peers,
+		ops: d.Ops, ids: d.IDs, clk: d.Clock, material: d.Material, peers: d.Peers, hier: d.Hierarchy,
 	}, nil
 }
 
@@ -387,7 +389,7 @@ func (s *AccessKeyService) newKey(ctx context.Context, cmd CreateAccessKeyCmd) (
 	if _, err := s.projects.Get(ctx, parentID); err != nil {
 		return nil, fmt.Errorf("access key parent %s: %w", parentID, err)
 	}
-	if err := s.checkSpec(ctx, cmd.Spec); err != nil {
+	if err := s.checkSpec(ctx, parentID, cmd.Spec); err != nil {
 		return nil, err
 	}
 	id, err := s.ids.New(KindAccessKey)
@@ -410,8 +412,8 @@ func (s *AccessKeyService) newKey(ctx context.Context, cmd CreateAccessKeyCmd) (
 	}, nil
 }
 
-// checkSpec validates the account and the delivery mode of a new key.
-func (s *AccessKeyService) checkSpec(ctx context.Context, spec *iamv2pb.AccessKeySpec) error {
+// checkSpec validates the account (which must be in the key's tenant) and the delivery mode of a new key.
+func (s *AccessKeyService) checkSpec(ctx context.Context, parentID string, spec *iamv2pb.AccessKeySpec) error {
 	accountID, err := accountIDOf(spec.GetAccount(), "spec.account")
 	if err != nil {
 		return err
@@ -420,6 +422,9 @@ func (s *AccessKeyService) checkSpec(ctx context.Context, spec *iamv2pb.AccessKe
 		if _, err := s.sas.Get(ctx, saID); err != nil {
 			return fmt.Errorf("access key account %s: %w", accountID, err)
 		}
+	}
+	if err := requireSameTenant(ctx, s.hier, accountID, parentID); err != nil {
+		return err
 	}
 	if exp := spec.GetExpiresAt(); exp != nil && !exp.AsTime().After(s.clk.Now()) {
 		return errs.BadRequest(errs.Violation{Field: "spec.expires_at", Message: "must be in the future"})

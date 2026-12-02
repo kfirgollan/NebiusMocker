@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,7 +124,7 @@ func newPubKeyFixture(t *testing.T) *pubKeyFixture {
 	t.Helper()
 	f := newCredFixture(t)
 	svc, err := domain.NewAuthPublicKeyService(domain.AuthPublicKeyDeps{
-		Keys: f.pkr, ServiceAccounts: f.sar, Projects: fakeProjects{}, Ops: inlineOps{}, IDs: &seqIDs{n: 50}, Clock: f.clk, Revoker: f.rev,
+		Keys: f.pkr, ServiceAccounts: f.sar, Projects: fakeProjects{}, Ops: inlineOps{}, IDs: &seqIDs{n: 50}, Clock: f.clk, Revoker: f.rev, Hierarchy: f.hier,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -350,5 +351,22 @@ func TestServiceAccountDeleteCascadesPublicKeys(t *testing.T) {
 	}
 	if !slices.Equal(f.rev.principals, []string{f.sa}) {
 		t.Fatalf("revoked principals = %v, want [%s]", f.rev.principals, f.sa)
+	}
+}
+
+func TestAuthPublicKeyForeignTenantServiceAccountIsNotFound(t *testing.T) {
+	t.Parallel()
+	f := newPubKeyFixture(t)
+	f.sar.items = append(f.sar.items, &iampb.ServiceAccount{Metadata: &commonpb.ResourceMetadata{Id: "serviceaccount-e00foreign", ParentId: "project-e00foreign", Name: "f"}})
+	f.hier.roots["serviceaccount-e00foreign"] = otherTenantID
+	_, err := f.svc.Create(t.Context(), domain.CreateAuthPublicKeyCmd{
+		Metadata: &commonpb.ResourceMetadata{ParentId: projectID},
+		Spec:     &iampb.AuthPublicKeySpec{Account: saAccount("serviceaccount-e00foreign"), Data: pemKey(t, 2048)},
+	})
+	if errs.KindOf(err) != errs.KindNotFound {
+		t.Fatalf("kind %v, want NotFound (%v)", errs.KindOf(err), err)
+	}
+	if strings.Contains(err.Error(), "project-e00foreign") || strings.Contains(err.Error(), otherTenantID) {
+		t.Fatalf("error leaks the other tenant: %v", err)
 	}
 }

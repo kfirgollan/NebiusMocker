@@ -44,7 +44,7 @@ func registerUsers(ctx context.Context, reg grpc.ServiceRegistrar, r repos, deps
 		}
 	}
 
-	members, err := domain.NewMemberDirectory(r.users, r.users, r.invitations, r.sas, deps.Clock)
+	members, err := domain.NewMemberDirectory(r.users, r.users, r.invitations, r.sas, deps.Authz, deps.Clock)
 	if err != nil {
 		return fmt.Errorf("iam: %w", err)
 	}

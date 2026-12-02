@@ -28,6 +28,7 @@ type AuthPublicKeyService struct {
 	ids      IDGenerator
 	clk      clock.Clock
 	revoker  TokenRevoker
+	hier     Hierarchy
 }
 
 // AuthPublicKeyDeps are the dependencies of an AuthPublicKeyService. All are required.
@@ -39,15 +40,16 @@ type AuthPublicKeyDeps struct {
 	IDs             IDGenerator
 	Clock           clock.Clock
 	Revoker         TokenRevoker
+	Hierarchy       Hierarchy
 }
 
 // NewAuthPublicKeyService wires an AuthPublicKeyService.
 func NewAuthPublicKeyService(d AuthPublicKeyDeps) (*AuthPublicKeyService, error) {
-	if d.Keys == nil || d.ServiceAccounts == nil || d.Projects == nil || d.Ops == nil || d.IDs == nil || d.Clock == nil || d.Revoker == nil {
+	if d.Keys == nil || d.ServiceAccounts == nil || d.Projects == nil || d.Ops == nil || d.IDs == nil || d.Clock == nil || d.Revoker == nil || d.Hierarchy == nil {
 		return nil, errors.New("iam: auth public key service dependencies must not be nil")
 	}
 	return &AuthPublicKeyService{
-		keys: d.Keys, sas: d.ServiceAccounts, projects: d.Projects, ops: d.Ops, ids: d.IDs, clk: d.Clock, revoker: d.Revoker,
+		keys: d.Keys, sas: d.ServiceAccounts, projects: d.Projects, ops: d.Ops, ids: d.IDs, clk: d.Clock, revoker: d.Revoker, hier: d.Hierarchy,
 	}, nil
 }
 
@@ -274,6 +276,9 @@ func (s *AuthPublicKeyService) newKey(ctx context.Context, cmd CreateAuthPublicK
 	sa, err := s.sas.Get(ctx, saID)
 	if err != nil {
 		return nil, fmt.Errorf("auth public key account %s: %w", saID, err)
+	}
+	if err := requireSameTenant(ctx, s.hier, saID, parentID); err != nil {
+		return nil, err
 	}
 	if sa.GetMetadata().GetParentId() != parentID {
 		return nil, errs.BadRequest(errs.Violation{

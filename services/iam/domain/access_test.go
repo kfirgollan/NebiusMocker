@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ type accessFixture struct {
 	grants      *domain.PermitService
 	clk         *clock.Manual
 	groupID     string
+	hier        tenantMap
 }
 
 func newAccess(t *testing.T) *accessFixture {
@@ -44,6 +46,7 @@ func newAccess(t *testing.T) *accessFixture {
 		invites:     newFakeInvitations(),
 		clk:         clock.NewManual(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 		groupID:     "group-e00test0000000000001",
+		hier:        tenantMap{roots: map[string]string{}},
 	}
 	f.groups.byID[f.groupID] = &iampb.Group{Metadata: &commonpb.ResourceMetadata{Id: f.groupID, ParentId: tenantID, Name: "g"}}
 	ids := &seqIDs{}
@@ -53,7 +56,7 @@ func newAccess(t *testing.T) *accessFixture {
 			t.Fatal(err)
 		}
 	}
-	if f.dir, err = domain.NewMemberDirectory(f.users, f.users, f.invites, f.sas, f.clk); err != nil {
+	if f.dir, err = domain.NewMemberDirectory(f.users, f.users, f.invites, f.sas, f.hier, f.clk); err != nil {
 		t.Fatal(err)
 	}
 	if f.members, err = domain.NewMembershipService(f.memberships, f.groups, f.dir, inlineOps{}, ids, f.clk); err != nil {
@@ -189,5 +192,47 @@ func TestGroupDeleteCascades(t *testing.T) {
 	}
 	if len(f.memberships.items) != 0 || len(f.permits.items) != 0 {
 		t.Fatalf("children survived group delete: %d memberships, %d permits", len(f.memberships.items), len(f.permits.items))
+	}
+}
+
+func TestMembershipRejectsForeignTenantServiceAccount(t *testing.T) {
+	t.Parallel()
+	f := newAccess(t)
+	f.sas.items = append(f.sas.items, &iampb.ServiceAccount{Metadata: &commonpb.ResourceMetadata{Id: saID, ParentId: "project-e00other", Name: "foreign"}})
+	f.hier.roots[saID] = otherTenantID
+	err := f.addMember(t, saID, 0)
+	if errs.KindOf(err) != errs.KindNotFound {
+		t.Fatalf("foreign service account: kind %v, want NotFound (%v)", errs.KindOf(err), err)
+	}
+	if strings.Contains(err.Error(), otherTenantID) || strings.Contains(err.Error(), "project-e00other") {
+		t.Fatalf("error leaks the other tenant: %v", err)
+	}
+	// Same tenant: accepted, and its status is readable.
+	f.hier.roots[saID] = tenantID
+	if err := f.addMember(t, saID, 0); err != nil {
+		t.Fatalf("same-tenant service account: %v", err)
+	}
+}
+
+func TestMembershipStatusHidesForeignServiceAccount(t *testing.T) {
+	t.Parallel()
+	f := newAccess(t)
+	f.sas.items = append(f.sas.items, &iampb.ServiceAccount{
+		Metadata: &commonpb.ResourceMetadata{Id: saID, ParentId: projectID, Name: "sa"}, Status: &iampb.ServiceAccountStatus{Active: true},
+	})
+	if err := f.addMember(t, saID, 0); err != nil {
+		t.Fatal(err)
+	}
+	page, err := f.members.ListMembers(t.Context(), f.groupID, 10, "")
+	if err != nil || len(page.Items) != 1 || page.Items[0].GetStatus().GetServiceAccountStatus() == nil {
+		t.Fatalf("same-tenant status = %v, %v", page.Items, err)
+	}
+	f.hier.roots[saID] = otherTenantID
+	page, err = f.members.ListMembers(t.Context(), f.groupID, 10, "")
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("list = %v, %v", page.Items, err)
+	}
+	if page.Items[0].GetStatus().GetServiceAccountStatus() != nil {
+		t.Fatal("status of a foreign-tenant service account is exposed")
 	}
 }

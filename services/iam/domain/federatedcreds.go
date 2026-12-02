@@ -32,6 +32,7 @@ type FederatedCredentialsService struct {
 	ids      IDGenerator
 	clk      clock.Clock
 	revoker  TokenRevoker
+	hier     Hierarchy
 }
 
 // FederatedCredentialsDeps are the dependencies of a FederatedCredentialsService.
@@ -44,17 +45,18 @@ type FederatedCredentialsDeps struct {
 	IDs             IDGenerator
 	Clock           clock.Clock
 	Revoker         TokenRevoker
+	Hierarchy       Hierarchy
 }
 
 // NewFederatedCredentialsService wires a FederatedCredentialsService.
 func NewFederatedCredentialsService(d FederatedCredentialsDeps) (*FederatedCredentialsService, error) {
 	if d.Credentials == nil || d.ServiceAccounts == nil || d.Projects == nil || d.Ops == nil || d.IDs == nil ||
-		d.Clock == nil || d.Revoker == nil {
+		d.Clock == nil || d.Revoker == nil || d.Hierarchy == nil {
 		return nil, errors.New("iam: federated credentials service dependencies must not be nil")
 	}
 	return &FederatedCredentialsService{
 		creds: d.Credentials, sas: d.ServiceAccounts, projects: d.Projects, ops: d.Ops, ids: d.IDs, clk: d.Clock,
-		revoker: d.Revoker,
+		revoker: d.Revoker, hier: d.Hierarchy,
 	}, nil
 }
 
@@ -288,6 +290,9 @@ func (s *FederatedCredentialsService) checkSubject(ctx context.Context, parentID
 	}
 	if err != nil {
 		return fmt.Errorf("federated credentials subject %s: %w", saID, err)
+	}
+	if err := requireSameTenant(ctx, s.hier, saID, parentID); err != nil {
+		return err
 	}
 	if p := sa.GetMetadata().GetParentId(); p != parentID {
 		return errs.BadRequest(errs.Violation{

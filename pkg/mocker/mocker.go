@@ -138,6 +138,9 @@ type Server struct {
 	// states learns each service's Get as modules register, for the
 	// audit events' resource.state.
 	states *interceptors.ResourceStates
+	// sandboxes serves the sandbox admin API and resolves sandbox tokens.
+	sandboxes *sandboxes
+	store     *store.Memory
 }
 
 // New assembles a server with the enabled subset of modules.
@@ -183,7 +186,9 @@ func New(cfg config.Config, log *slog.Logger, modules []Module, opts ...Option) 
 	if err != nil {
 		return nil, err
 	}
-	authn := auth.NewAuthenticator(cfg.Tokens, issuer)
+	st := store.NewMemory()
+	sbx := newSandboxes(cfg, log, st, ops, auditLog, enabled)
+	authn := auth.NewAuthenticator(cfg.Tokens, issuer, auth.WithSandboxes(sbx))
 	auditCfg := interceptors.AuditConfig{
 		Recorder: recorder, Hierarchy: engine, Rules: rules,
 		Reads: cfg.Audit.Reads, DefaultTenant: cfg.TenantID, States: states,
@@ -193,6 +198,7 @@ func New(cfg config.Config, log *slog.Logger, modules []Module, opts ...Option) 
 		interceptors.Recover(log),
 		interceptors.Log(log, o.clk),
 		interceptors.AuditAuthnFailures(auditCfg),
+		sbx.provisionInterceptor(),
 		interceptors.Authenticate(cfg.Authn, authn),
 		interceptors.Audit(auditCfg),
 		validate,
@@ -202,10 +208,11 @@ func New(cfg config.Config, log *slog.Logger, modules []Module, opts ...Option) 
 	opsapi.RegisterAuthzRules(rules, ops)
 	commonv1alpha1pb.RegisterOperationServiceServer(srv.Registrar(), opsapi.NewAlphaServer(ops)) //nolint:staticcheck // SA1019: v1alpha1 APIs still return v1alpha1 operations
 	opsapi.RegisterAlphaAuthzRules(rules, ops)
+	sbx.registerSandboxAPI(srv, log)
 	return &Server{
-		cfg: cfg, log: log, edge: srv, ops: ops, modules: enabled, states: states,
+		cfg: cfg, log: log, edge: srv, ops: ops, modules: enabled, states: states, sandboxes: sbx, store: st,
 		deps: Deps{
-			Config: cfg, Store: store.NewMemory(), Ops: ops, Clock: o.clk, IDs: ids, Log: log,
+			Config: cfg, Store: st, Ops: ops, Clock: o.clk, IDs: ids, Log: log,
 			Authz: engine, Rules: rules, ObjStore: objs, Peers: peer.NewDirectory(),
 			AuditLog: auditLog, AuditRecorder: recorder, TLS: tlsCfg,
 			Tokens: issuer, Authenticator: authn, HTTP: srv,

@@ -62,18 +62,37 @@ func (c Config) SeededProjects() ([]SeededProject, error) {
 	if len(c.Regions) == 0 {
 		return nil, errors.New("no regions configured")
 	}
+	extra, err := c.resolveProjects(c.TenantID, c.IAM.Projects, map[string]bool{DefaultProjectName: true})
+	if err != nil {
+		return nil, err
+	}
+	return append([]SeededProject{{ID: c.ProjectID, Name: DefaultProjectName, Region: c.Regions[0].Name}}, extra...), nil
+}
+
+// ResolveProjects validates projects to seed in tenantID (a sandbox) and
+// derives their IDs from the tenant and the name, as SeededProjects does.
+func (c Config) ResolveProjects(tenantID string, seeds []ProjectSeed) ([]SeededProject, error) {
+	if len(c.Regions) == 0 {
+		return nil, errors.New("no regions configured")
+	}
+	return c.resolveProjects(tenantID, seeds, map[string]bool{})
+}
+
+func (c Config) resolveProjects(tenantID string, seeds []ProjectSeed, seen map[string]bool) ([]SeededProject, error) {
 	codes := make(map[string]string, len(c.Regions))
 	for _, r := range c.Regions {
 		codes[r.Name] = r.RoutingCode
 	}
-	out := []SeededProject{{ID: c.ProjectID, Name: DefaultProjectName, Region: c.Regions[0].Name}}
-	seen := map[string]bool{DefaultProjectName: true}
-	for _, s := range c.IAM.Projects {
-		if s.Name == "" || strings.ContainsAny(s.Name, ":,= \t") {
+	var out []SeededProject
+	for _, s := range seeds {
+		if s.Name == "" || strings.ContainsAny(s.Name, ":,= 	") {
 			return nil, fmt.Errorf("project name %q: want a non-empty name without ':', ',', '=' or spaces", s.Name)
 		}
 		if seen[s.Name] {
-			return nil, fmt.Errorf("project name %q is used twice (%q is the default project)", s.Name, DefaultProjectName)
+			if tenantID == c.TenantID {
+				return nil, fmt.Errorf("project name %q is used twice (%q is the default project)", s.Name, DefaultProjectName)
+			}
+			return nil, fmt.Errorf("project name %q is used twice", s.Name)
 		}
 		seen[s.Name] = true
 		region := s.Region
@@ -84,7 +103,7 @@ func (c Config) SeededProjects() ([]SeededProject, error) {
 		if !ok {
 			return nil, fmt.Errorf("project %q: unknown region %q (configured: NEBIUS_MOCKER_REGIONS)", s.Name, region)
 		}
-		id, err := nid.Deterministic("project", code, c.TenantID+"/"+s.Name)
+		id, err := nid.Deterministic("project", code, tenantID+"/"+s.Name)
 		if err != nil {
 			return nil, fmt.Errorf("project %q: %w", s.Name, err)
 		}

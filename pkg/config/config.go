@@ -116,6 +116,8 @@ type Config struct {
 	Auth AuthConfig
 	// Capacity configures capacity block groups (NEBIUS_MOCKER_CAPACITY_*).
 	Capacity CapacityConfig
+	// Sandbox configures sandbox tenants (NEBIUS_MOCKER_SANDBOX_*).
+	Sandbox SandboxConfig
 }
 
 // Region is one emulated Nebius region.
@@ -242,6 +244,7 @@ func Default() Config {
 		MSP:          defaultMSP(),
 		MK8sK3s:      defaultMK8sK3s(),
 		Auth:         defaultAuth(),
+		Sandbox:      defaultSandbox(),
 	}
 }
 
@@ -343,6 +346,7 @@ func areaParsers(c *Config) []struct {
 		authParsers(&c.Auth),
 		computeFabricsParsers(&c.ComputeFabricsFile),
 		capacityParsers(&c.Capacity),
+		sandboxParsers(&c.Sandbox),
 	)
 }
 

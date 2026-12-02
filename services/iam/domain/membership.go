@@ -69,6 +69,10 @@ func (s *MembershipService) fillStatus(ctx context.Context, m *iampb.GroupMember
 	}
 	if strings.HasPrefix(memberID, KindServiceAccount+"-") {
 		sa, err := s.members.sas.Get(ctx, memberID)
+		if err == nil {
+			// A service account of another tenant is invisible, as if it did not exist.
+			err = requireSameTenant(ctx, s.members.hier, memberID, m.GetMetadata().GetParentId())
+		}
 		switch {
 		case errs.IsKind(err, errs.KindNotFound):
 			m.Status.GroupMemberStatus = nil

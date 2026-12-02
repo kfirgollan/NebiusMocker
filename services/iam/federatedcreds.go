@@ -31,7 +31,7 @@ func registerFederatedCredentials(reg grpc.ServiceRegistrar, r repos, deps mocke
 	creds := dal.NewFederatedCredentialsRepo(deps.Store)
 	svc, err := domain.NewFederatedCredentialsService(domain.FederatedCredentialsDeps{
 		Credentials: creds, ServiceAccounts: r.sas, Projects: r.projects, Ops: deps.Ops, IDs: deps.IDs, Clock: deps.Clock,
-		Revoker: deps.Tokens,
+		Revoker: deps.Tokens, Hierarchy: deps.Authz,
 	})
 	if err != nil {
 		return federated{}, fmt.Errorf("iam: %w", err)

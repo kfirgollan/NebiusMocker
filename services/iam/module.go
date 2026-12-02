@@ -29,7 +29,9 @@ import (
 )
 
 // Module is the IAM service module.
-type Module struct{}
+type Module struct {
+	admin *domain.TenantAdmin // set by Register; backs mocker.TenantDirectory
+}
 
 var _ mocker.Module = (*Module)(nil)
 
@@ -54,7 +56,7 @@ type repos struct {
 
 // Register seeds IAM data, installs authorization bindings and registers the
 // IAM gRPC services.
-func (*Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
+func (m *Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps mocker.Deps) error {
 	r := repos{
 		tenants:     dal.NewTenantRepo(deps.Store),
 		projects:    dal.NewProjectRepo(deps.Store),
@@ -71,6 +73,11 @@ func (*Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps moc
 		return err
 	}
 	registerAuthz(r, deps)
+	admin, err := newTenantAdmin(r, deps)
+	if err != nil {
+		return err
+	}
+	m.admin = admin
 
 	groups, err := domain.NewGroupService(domain.GroupDeps{
 		Groups: r.groups, Tenants: r.tenants, Memberships: r.memberships, Permits: r.permits,
@@ -79,7 +86,7 @@ func (*Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps moc
 	if err != nil {
 		return fmt.Errorf("iam: %w", err)
 	}
-	members, err := domain.NewMemberDirectory(r.users, r.users, r.invitations, r.sas, deps.Clock)
+	members, err := domain.NewMemberDirectory(r.users, r.users, r.invitations, r.sas, deps.Authz, deps.Clock)
 	if err != nil {
 		return fmt.Errorf("iam: %w", err)
 	}
@@ -109,7 +116,7 @@ func (*Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps moc
 	iampb.RegisterGroupServiceServer(reg, api.NewGroupHandler(groups))
 	iampb.RegisterGroupMembershipServiceServer(reg, api.NewMembershipHandler(memberships))
 	iampb.RegisterAccessPermitServiceServer(reg, api.NewPermitHandler(permits))
-	iampb.RegisterProfileServiceServer(reg, api.NewProfileHandler(deps.Config.TenantID, deps.Config.ProjectID, r.sas))
+	iampb.RegisterProfileServiceServer(reg, api.NewProfileHandler(deps.Config.TenantID, deps.Config.ProjectID, r.sas, r.users))
 	api.RegisterProfileAuthzRule(deps.Rules, deps.Config.TenantID)
 	return registerContainers(reg, r, deps)
 }
@@ -160,14 +167,14 @@ func registerCredentials(reg grpc.ServiceRegistrar, r repos, deps mocker.Deps) e
 	}
 	keys, err := domain.NewAccessKeyService(domain.AccessKeyDeps{
 		AccessKeys: r.keys, ServiceAccounts: r.sas, Projects: r.projects, Ops: deps.Ops, IDs: deps.IDs, Clock: deps.Clock,
-		Peers: deps.Peers,
+		Peers: deps.Peers, Hierarchy: deps.Authz,
 	})
 	if err != nil {
 		return fmt.Errorf("iam: %w", err)
 	}
 	authKeys, err := domain.NewAuthPublicKeyService(domain.AuthPublicKeyDeps{
 		Keys: r.authKeys, ServiceAccounts: r.sas, Projects: r.projects, Ops: deps.Ops, IDs: deps.IDs, Clock: deps.Clock,
-		Revoker: deps.Tokens,
+		Revoker: deps.Tokens, Hierarchy: deps.Authz,
 	})
 	if err != nil {
 		return fmt.Errorf("iam: %w", err)
@@ -294,5 +301,8 @@ func registerAuthz(r repos, deps mocker.Deps) {
 		return k.GetMetadata().GetParentId(), err
 	})
 	e.SetBindings(domain.NewBindings(r.memberships, r.permits, r.users, deps.Clock))
-	api.RegisterAuthzRules(deps.Rules, deps.Config.TenantID)
+	api.RegisterAuthzRules(deps.Rules, deps.Config.TenantID, func(ctx context.Context, id string) bool {
+		_, err := e.Root(ctx, id)
+		return err == nil
+	})
 }

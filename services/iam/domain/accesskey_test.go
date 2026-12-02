@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -157,6 +158,7 @@ type credFixture struct {
 	pkr  *fakePubKeys
 	rev  *fakeRevoker
 	clk  *clock.Manual
+	hier tenantMap
 }
 
 func newCredFixture(t *testing.T) *credFixture {
@@ -168,7 +170,7 @@ func newCredFixture(t *testing.T) *credFixture {
 // peer.SystemSecrets for MYSTERY_BOX delivery).
 func newCredFixtureWithPeers(t *testing.T, peers *peer.Directory) *credFixture {
 	t.Helper()
-	f := &credFixture{sar: &fakeSAs{}, kr: &fakeKeys{}, pkr: &fakePubKeys{}, rev: &fakeRevoker{}, clk: clock.NewManual(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))}
+	f := &credFixture{sar: &fakeSAs{}, kr: &fakeKeys{}, pkr: &fakePubKeys{}, rev: &fakeRevoker{}, hier: tenantMap{roots: map[string]string{}}, clk: clock.NewManual(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))}
 	ids := &seqIDs{}
 	var err error
 	f.sas, err = domain.NewServiceAccountService(domain.ServiceAccountDeps{
@@ -180,7 +182,7 @@ func newCredFixtureWithPeers(t *testing.T, peers *peer.Directory) *credFixture {
 	n := 0
 	f.keys, err = domain.NewAccessKeyService(domain.AccessKeyDeps{
 		AccessKeys: f.kr, ServiceAccounts: f.sar, Projects: fakeProjects{}, Ops: inlineOps{}, IDs: ids, Clock: f.clk,
-		Peers: peers,
+		Peers: peers, Hierarchy: f.hier,
 		Material: func() (string, string, error) {
 			n++
 			return "NMKTEST" + string(rune('A'+n)), "secret-" + string(rune('a'+n)), nil
@@ -471,5 +473,39 @@ func TestServiceAccountRules(t *testing.T) {
 	got, _ := f.sas.Get(t.Context(), id)
 	if got.GetMetadata().GetName() != "renamed" || got.GetSpec().GetDescription() != "d" || !got.GetStatus().GetActive() || got.GetMetadata().GetResourceVersion() != 2 {
 		t.Fatalf("after update = %v", got)
+	}
+}
+
+func TestAccessKeyRejectsForeignTenantAccount(t *testing.T) {
+	t.Parallel()
+	f := newCredFixture(t)
+	sa := f.newSA(t, "app")
+	f.hier.roots[sa] = otherTenantID
+	f.hier.roots["tenantuseraccount-e00foreign"] = otherTenantID
+	f.hier.roots["tenantuseraccount-e00ghost"] = ""
+	user := func(id string) *iampb.Account {
+		return &iampb.Account{Type: &iampb.Account_UserAccount_{UserAccount: &iampb.Account_UserAccount{Id: id}}}
+	}
+	for name, tt := range map[string]struct {
+		acct *iampb.Account
+		id   string
+	}{
+		"foreign service account": {saAccount(sa), sa},
+		"foreign user account":    {user("tenantuseraccount-e00foreign"), "tenantuseraccount-e00foreign"},
+		"unregistered user":       {user("tenantuseraccount-e00ghost"), "tenantuseraccount-e00ghost"},
+	} {
+		_, err := f.keys.Create(t.Context(), domain.CreateAccessKeyCmd{
+			Metadata: &commonpb.ResourceMetadata{ParentId: projectID}, Spec: &iamv2pb.AccessKeySpec{Account: tt.acct},
+		})
+		if errs.KindOf(err) != errs.KindNotFound {
+			t.Errorf("%s: kind %v, want NotFound (%v)", name, errs.KindOf(err), err)
+			continue
+		}
+		if strings.Contains(err.Error(), otherTenantID) {
+			t.Errorf("%s: error leaks the other tenant: %v", name, err)
+		}
+	}
+	if len(f.kr.items) != 0 {
+		t.Fatalf("rejected creates stored %d keys", len(f.kr.items))
 	}
 }

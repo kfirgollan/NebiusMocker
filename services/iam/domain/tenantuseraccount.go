@@ -24,21 +24,27 @@ type MemberDirectory struct {
 	attrs       UserAttributesRepository
 	invitations InvitationRepository
 	sas         ServiceAccountRepository
+	hier        Hierarchy
 	clk         clock.Clock
 }
 
 // NewMemberDirectory returns a MemberDirectory. All dependencies are required.
-func NewMemberDirectory(users TenantUserAccountRepository, attrs UserAttributesRepository, invitations InvitationRepository, sas ServiceAccountRepository, clk clock.Clock) (*MemberDirectory, error) {
-	if users == nil || attrs == nil || invitations == nil || sas == nil || clk == nil {
+func NewMemberDirectory(users TenantUserAccountRepository, attrs UserAttributesRepository, invitations InvitationRepository, sas ServiceAccountRepository, hier Hierarchy, clk clock.Clock) (*MemberDirectory, error) {
+	if users == nil || attrs == nil || invitations == nil || sas == nil || hier == nil || clk == nil {
 		return nil, errors.New("iam: member directory dependencies must not be nil")
 	}
-	return &MemberDirectory{users: users, attrs: attrs, invitations: invitations, sas: sas, clk: clk}, nil
+	return &MemberDirectory{users: users, attrs: attrs, invitations: invitations, sas: sas, hier: hier, clk: clk}, nil
 }
 
 // checkGroupMember verifies that memberID may join a group of tenantID: a
 // tenant user account must exist in the tenant, and an invited one must not
-// have an expired invitation. Service accounts are not checked.
+// have an expired invitation. A service account that exists must be in the
+// tenant too; one that does not exist is accepted (static dev tokens may name
+// service accounts that were never created).
 func (d *MemberDirectory) checkGroupMember(ctx context.Context, tenantID, memberID string) error {
+	if strings.HasPrefix(memberID, KindServiceAccount+"-") {
+		return d.checkServiceAccountMember(ctx, tenantID, memberID)
+	}
 	if !strings.HasPrefix(memberID, KindTenantUserAccount+"-") {
 		return nil
 	}
@@ -59,6 +65,16 @@ func (d *MemberDirectory) checkGroupMember(ctx context.Context, tenantID, member
 		}
 	}
 	return nil
+}
+
+func (d *MemberDirectory) checkServiceAccountMember(ctx context.Context, tenantID, memberID string) error {
+	if _, err := d.sas.Get(ctx, memberID); err != nil {
+		if errs.IsKind(err, errs.KindNotFound) {
+			return nil
+		}
+		return fmt.Errorf("group member %s: %w", memberID, err)
+	}
+	return requireSameTenant(ctx, d.hier, memberID, tenantID)
 }
 
 // userAttributes returns what the mock knows about a tenant user account:

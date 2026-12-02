@@ -8,6 +8,7 @@ import (
 
 	"github.com/kfirgollan/NebiusMocker/pkg/authz"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
+	"github.com/kfirgollan/NebiusMocker/pkg/reqctx"
 )
 
 // Service names of the IAM gRPC services served by this module.
@@ -97,9 +98,11 @@ func RegisterAuthPublicKeyRules(r *authz.Rules) {
 }
 
 // RegisterAuthzRules declares which permission each IAM RPC needs.
-// tenantID is the tenant ListMemberOf is checked on: subjects (user accounts,
-// service accounts) are not modelled as resources yet.
-func RegisterAuthzRules(r *authz.Rules, tenantID string) {
+// ListMemberOf is checked on the subject (so in the subject's tenant); exists
+// reports whether an ID is a known resource. For a subject that no longer
+// exists it is checked on the caller instead (an empty listing in the
+// caller's own tenant), and on tenantID for callers that are not resources.
+func RegisterAuthzRules(r *authz.Rules, tenantID string, exists func(ctx context.Context, id string) bool) {
 	r.CRUD(groupService, "iam", "groups")
 
 	m := func(method string) string { return "/" + membershipService + "/" + method }
@@ -111,7 +114,18 @@ func RegisterAuthzRules(r *authz.Rules, tenantID string) {
 	r.Add(m("ListMembersWithAttributes"), authz.OnParent(authz.Perm("iam", "groupMemberships", authz.VerbList)))
 	r.Add(m("ListMemberOf"), authz.Rule{
 		Permission: authz.Perm("iam", "groupMemberships", authz.VerbList),
-		Target:     func(context.Context, any) (string, error) { return tenantID, nil },
+		// Checked on the subject, so the permission is the one in the
+		// subject's own tenant: another tenant's admin cannot list it.
+		Target: func(ctx context.Context, req any) (string, error) {
+			lr, ok := req.(*iampb.ListMemberOfRequest)
+			if ok && lr.GetSubjectId() != "" && exists(ctx, lr.GetSubjectId()) {
+				return lr.GetSubjectId(), nil
+			}
+			if caller := reqctx.PrincipalFrom(ctx).ID; caller != "" && exists(ctx, caller) {
+				return caller, nil
+			}
+			return tenantID, nil
+		},
 		// Anyone may list their own groups.
 		AllowIf: func(_ context.Context, principalID string, req any) bool {
 			lr, ok := req.(*iampb.ListMemberOfRequest)

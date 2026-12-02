@@ -259,3 +259,6 @@ func newRequestID() string {
 	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails on supported platforms
 	return hex.EncodeToString(b[:])
 }
+
+// BearerToken returns the request's bearer token, if one is present.
+func BearerToken(ctx context.Context) (string, bool) { return bearerToken(ctx) }
