@@ -222,8 +222,14 @@ func TestTenantsAndProjects(t *testing.T) {
 	wantCode(t, "A TenantService.Get(B's tenant)", err, codes.NotFound)
 
 	projects := iamsvc.NewProjectService(a.SDK)
-	_, err = projects.List(ctx, &iampb.ListProjectsRequest{ParentId: b.TenantID})
-	wantCode(t, "A ProjectService.List(B's tenant)", err, codes.PermissionDenied)
+	// Project listings are filtered by visibility: A sees none of B's.
+	plist, err := projects.List(ctx, &iampb.ListProjectsRequest{ParentId: b.TenantID})
+	if err != nil {
+		t.Fatalf("A ProjectService.List(B's tenant): %v", err)
+	}
+	if ids := idsOf(plist.GetItems()); len(ids) != 0 {
+		t.Errorf("A ProjectService.List(B's tenant) = %v, want none of B's projects", ids)
+	}
 	_, err = projects.Get(ctx, &iampb.GetProjectRequest{Id: b.ProjectID})
 	wantCode(t, "A ProjectService.Get(B's project)", err, codes.NotFound)
 	_, err = projects.GetByName(ctx, &iampb.GetProjectByNameRequest{ParentId: b.TenantID, Name: "default"})

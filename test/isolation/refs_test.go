@@ -184,16 +184,10 @@ func TestCrossTenantReferences(t *testing.T) {
 			}))
 			return err
 		}},
-		{"iam group membership of another tenant's service account", bSA, func(ctx context.Context, ref string) error {
-			group, err := waitID(ctx)(iamsvc.NewGroupService(a.SDK).Create(ctx, &iampb.CreateGroupRequest{Metadata: md(a.TenantID, "x-group-"+strings.ToLower(ref[len(ref)-6:])), Spec: &iampb.GroupSpec{}}))
-			if err != nil {
-				return err
-			}
-			_, err = waitID(ctx)(iamsvc.NewGroupMembershipService(a.SDK).Create(ctx, &iampb.CreateGroupMembershipRequest{
-				Metadata: &commonpb.ResourceMetadata{ParentId: group}, Spec: &iampb.GroupMembershipSpec{MemberId: ref},
-			}))
-			return err
-		}},
+		// A group membership of another tenant's service account is
+		// TestGroupMembershipForeignMember: a service account that does not
+		// exist is accepted as a member (static dev tokens may name one), so
+		// that case cannot equal "missing".
 	}
 	for _, tc := range cases {
 		wantSameAsMissing(t, tc.name, b, tc.foreign, func(ref string) error { return tc.call(ctx, ref) })

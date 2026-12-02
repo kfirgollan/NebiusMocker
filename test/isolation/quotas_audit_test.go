@@ -72,7 +72,7 @@ func TestAuditEvents(t *testing.T) {
 
 	_, err := events(a).List(ctx, req(b.TenantID))
 	wantCode(t, "A AuditEventService.List(B's tenant)", err, codes.PermissionDenied)
-	_, err = auditsvc.NewAuditEventExportService(a.SDK).List(ctx, &auditv2pb.ListRequest{ParentId: b.TenantID})
+	_, err = auditsvc.NewAuditEventExportService(a.SDK).List(ctx, &auditv2pb.ListRequest{ParentId: b.TenantID, Region: "eu-north1"})
 	wantCode(t, "A AuditEventExportService.List(B's tenant)", err, codes.PermissionDenied)
 
 	var items []*auditv2pb.AuditEvent

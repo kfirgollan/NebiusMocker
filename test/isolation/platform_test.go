@@ -4,6 +4,7 @@ package isolation
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/nebius/gosdk"
@@ -59,6 +60,10 @@ func releaseSpec(cluster string) *applicationsv1alpha1pb.K8SReleaseSpec {
 	return &applicationsv1alpha1pb.K8SReleaseSpec{ClusterId: cluster, ProductSlug: "nebius/mlflow", Namespace: "mlflow", ApplicationName: "tracking"}
 }
 
+// releaseClusters maps a project to the mk8s cluster its release was created
+// on: ListK8SReleasesRequest requires cluster_id.
+var releaseClusters sync.Map
+
 // releaseKind has unnamed resources, so it sends no name and has no GetByName.
 var releaseKind = kind{
 	name: "applications-k8srelease",
@@ -67,6 +72,7 @@ var releaseKind = kind{
 		if err != nil {
 			return nil, err
 		}
+		releaseClusters.Store(parent, cluster)
 		return applicationssvc.NewK8SReleaseService(sdk).Create(ctx, &applicationsv1alpha1pb.CreateK8SReleaseRequest{
 			Metadata: &commonpb.ResourceMetadata{ParentId: parent}, Spec: releaseSpec(cluster),
 		})
@@ -76,7 +82,9 @@ var releaseKind = kind{
 		return r.GetMetadata().GetResourceVersion(), err
 	},
 	list: func(ctx context.Context, sdk *gosdk.SDK, parent string) ([]string, error) {
-		r, err := applicationssvc.NewK8SReleaseService(sdk).List(ctx, &applicationsv1alpha1pb.ListK8SReleasesRequest{ParentId: parent})
+		cluster, _ := releaseClusters.Load(parent)
+		clusterID, _ := cluster.(string)
+		r, err := applicationssvc.NewK8SReleaseService(sdk).List(ctx, &applicationsv1alpha1pb.ListK8SReleasesRequest{ParentId: parent, ClusterId: clusterID})
 		return idsOf(r.GetItems()), err
 	},
 	update: func(ctx context.Context, as sandbox, parent, id, _ string) error {

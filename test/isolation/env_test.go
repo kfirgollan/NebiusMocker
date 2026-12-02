@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"io"
 	"net/http"
 	"strings"
@@ -162,7 +164,12 @@ func newSandbox(t *testing.T, inst *testkit.Instance, name string) sandbox {
 // twoSandboxes returns sandboxes A and B on one mocker, named after the test.
 func twoSandboxes(t *testing.T, inst *testkit.Instance) (a, b sandbox) {
 	t.Helper()
+	// Sandbox names are 1-50 characters: a readable prefix of the test name
+	// plus a hash of all of it keeps them unique.
 	suffix := strings.ToLower(strings.NewReplacer("/", "-", "_", "-", " ", "-").Replace(t.Name()))
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(t.Name())) // hash.Hash.Write never fails
+	suffix = fmt.Sprintf("%s-%08x", strings.TrimRight(suffix[:min(len(suffix), 30)], "-"), h.Sum32())
 	a = newSandbox(t, inst, "iso-a-"+suffix)
 	b = newSandbox(t, inst, "iso-b-"+suffix)
 	return a, b
