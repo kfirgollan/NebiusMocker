@@ -20,6 +20,7 @@ func treeFixture(t *testing.T) *Memory {
 	put(t, m, Record{Kind: "project", ID: "p1", ParentID: "t1"})
 	put(t, m, Record{Kind: "network", ID: "n1", ParentID: "p1"})
 	put(t, m, Record{Kind: "subnet", ID: "s1", ParentID: "n1"})
+	put(t, m, Record{Kind: "subnet.material", ID: "s1", ParentID: "s1"}) // side record: ID == ParentID
 	put(t, m, Record{Kind: "group", ID: "g1", ParentID: "t1"})
 	put(t, m, Record{Kind: "tenant", ID: "t2"})
 	put(t, m, Record{Kind: "project", ID: "p2", ParentID: "t2"})
@@ -34,7 +35,7 @@ func TestSubtree(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if want := []string{"p1", "n1", "s1", "g1"}; !slices.Equal(ids(got), want) {
+		if want := []string{"p1", "n1", "s1", "s1", "g1"}; !slices.Equal(ids(got), want) {
 			t.Errorf("Subtree(t1) = %v, want %v", ids(got), want)
 		}
 		if _, err := Subtree(tx, ""); err == nil {

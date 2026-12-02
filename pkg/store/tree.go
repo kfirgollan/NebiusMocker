@@ -7,12 +7,19 @@ import (
 
 // Subtree returns every record below parentID (its children, their children,
 // …), of any kind, depth-first in creation order. parentID itself is not
-// included. Record IDs are NIDs, unique across kinds, so a record's ID is the
-// ParentID of its children whatever their kind.
+// included. A record's ID is the ParentID of its children whatever their
+// kind. Side records may share their owner's ID and name it as their parent
+// (ID == ParentID, e.g. a KMS key's material): each ID is walked once, so
+// such records, and any other cycle, are listed once and never loop.
 func Subtree(tx Tx, parentID string) ([]Record, error) {
 	var out []Record
+	walked := map[string]bool{}
 	var walk func(id string) error
 	walk = func(id string) error {
+		if walked[id] {
+			return nil
+		}
+		walked[id] = true
 		children, err := tx.List(ListQuery{ParentID: id, AnyKind: true})
 		if err != nil {
 			return fmt.Errorf("store: children of %s: %w", id, err)
