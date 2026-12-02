@@ -87,6 +87,33 @@ write_override() {
 	} >"$w/override.yml"
 }
 
+# flatten_registry_cert removes the registry's nested bind mount: Harbor mounts
+# common/config/registry at /etc/registry and then data/secret/registry/root.crt
+# over a file inside it. Docker Desktop 4.4x (engine 29.x, virtiofs) refuses a
+# file mountpoint inside another bind mount ("mountpoint ... is outside of
+# rootfs"), so the registry never starts. Copying the certificate into the
+# directory that is already mounted gives the container the same file.
+flatten_registry_cert() {
+	local w="$1" compose_file="$1/docker-compose.yml"
+	grep -q 'target: /etc/registry/root.crt' "$compose_file" || return 0
+	cp "$w/data/secret/registry/root.crt" "$w/common/config/registry/root.crt"
+	# Drop the three-line long-syntax volume entry (- type: bind / source: …
+	# root.crt / target: /etc/registry/root.crt).
+	awk '
+		/^ *- type: bind$/ { held = $0; next }
+		held != "" && /source: .*\/secret\/registry\/root\.crt$/ { held = ""; skip = 1; next }
+		skip && /target: \/etc\/registry\/root\.crt$/ { skip = 0; next }
+		held != "" { print held; held = "" }
+		{ print }
+		END { if (held != "") print held }
+	' "$compose_file" >"$compose_file.tmp"
+	mv "$compose_file.tmp" "$compose_file"
+	if grep -q 'root.crt' "$compose_file"; then
+		log "could not remove the nested root.crt mount from $compose_file"
+		return 1
+	fi
+}
+
 wait_healthy() {
 	local url="$1" deadline=$((SECONDS + HEALTH_TIMEOUT)) body=""
 	while ((SECONDS < deadline)); do
@@ -120,6 +147,7 @@ up() {
 		cat "$w/prepare.log" >&2
 		return 1
 	}
+	flatten_registry_cert "$w"
 	write_override "$w"
 	log "starting project $(cat "$w/project")"
 	compose "$w" up -d --quiet-pull >"$w/up.log" 2>&1 || {
