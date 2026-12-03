@@ -85,7 +85,6 @@ func TestCreateClusterRejections(t *testing.T) {
 		wantField string
 	}{
 		{"version not in catalog", projectID, cp(func(c *mk8spb.ControlPlaneSpec) { c.Version = "1.30" }), errs.KindBadRequest, "spec.control_plane.version"},
-		{"audit logs", projectID, cp(func(c *mk8spb.ControlPlaneSpec) { c.AuditLogs = &mk8spb.AuditLogsSpec{} }), errs.KindBadRequest, "spec.control_plane.audit_logs"},
 		{"karpenter", projectID, cp(func(c *mk8spb.ControlPlaneSpec) { c.Karpenter = &mk8spb.Karpenter{} }), errs.KindBadRequest, "spec.control_plane.karpenter"},
 		{"oidc", projectID, cp(func(c *mk8spb.ControlPlaneSpec) {
 			c.Authentication = &mk8spb.AuthenticationSpec{Oidc: []*mk8spb.OIDCProvider{{Name: "x"}}}

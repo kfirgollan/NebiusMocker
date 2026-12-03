@@ -40,6 +40,18 @@ type MK8sK3sConfig struct {
 	// (NEBIUS_MOCKER_MK8S_K3S_WEBHOOK_URL). Empty: host.docker.internal on the
 	// edge port, https when the edge serves TLS.
 	WebhookURL string
+	// Registries is the path of a k3s registries.yaml
+	// (https://docs.k3s.io/installation/private-registry): registry mirrors
+	// and credentials every server and agent container gets at
+	// /etc/rancher/k3s/registries.yaml (NEBIUS_MOCKER_MK8S_K3S_REGISTRIES).
+	// The backend reads and validates it at startup. Empty: none.
+	Registries string
+	// RegistryURL is where the k3s agents reach the mocker's Container
+	// Registry front, scheme://host:port (NEBIUS_MOCKER_MK8S_K3S_REGISTRY_URL);
+	// nodes pull cr.<region>.nebius.cloud images through it as their node
+	// group's service account. Empty: host.docker.internal on the registry
+	// listen port, https when the edge serves TLS.
+	RegistryURL string
 	// ServerMemory and AgentMemory are the memory estimates (bytes) admission
 	// reserves for a cluster's server and for each node agent
 	// (NEBIUS_MOCKER_MK8S_K3S_SERVER_MEMORY / _AGENT_MEMORY, e.g. "768Mi").
@@ -100,6 +112,8 @@ func mk8sK3sParsers(k *MK8sK3sConfig) []struct {
 		{"MK8S_K3S_ENDPOINT_HOST", func(s string) error { k.EndpointHost = s; return nil }},
 		{"MK8S_K3S_ADMIN_HOST", func(s string) error { return parseHost(s, &k.AdminHost) }},
 		{"MK8S_K3S_WEBHOOK_URL", func(s string) error { return parseWebhookURL(s, &k.WebhookURL) }},
+		{"MK8S_K3S_REGISTRIES", func(s string) error { k.Registries = s; return nil }},
+		{"MK8S_K3S_REGISTRY_URL", func(s string) error { return parseWebhookURL(s, &k.RegistryURL) }},
 		{"MK8S_K3S_SERVER_MEMORY", func(s string) error { return parseBytes(s, &k.ServerMemory) }},
 		{"MK8S_K3S_AGENT_MEMORY", func(s string) error { return parseBytes(s, &k.AgentMemory) }},
 		{"MK8S_K3S_AGENT_CPU", func(s string) error { return parseCores(s, &k.AgentCPU) }},

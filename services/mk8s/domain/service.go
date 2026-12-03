@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"strings"
@@ -68,6 +69,9 @@ type Service struct {
 
 	locksMu sync.Mutex
 	locks   map[string]*sync.Mutex // cluster ID → its Work lock
+
+	// nodeSecret signs node credentials (nodecreds.go); random per process.
+	nodeSecret []byte
 }
 
 // New wires the mk8s domain.
@@ -80,7 +84,9 @@ func New(d Deps) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{d: d, versions: cat, locks: map[string]*sync.Mutex{}}, nil
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret) // crypto/rand.Read never fails (Go 1.24+)
+	return &Service{d: d, versions: cat, locks: map[string]*sync.Mutex{}, nodeSecret: secret}, nil
 }
 
 // clusterLock serializes the backend and node work of one cluster.

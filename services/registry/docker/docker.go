@@ -37,7 +37,7 @@ const challenge = `Basic realm="NebiusMocker Container Registry"`
 
 // Access is the domain decision point (satisfied by *domain.AccessService).
 type Access interface {
-	Authenticate(token string) (string, error)
+	Authenticate(ctx context.Context, token string) (string, error)
 	Authorize(ctx context.Context, req domain.AccessRequest) error
 }
 
@@ -151,7 +151,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 // ping answers the docker login probe: 401 with a challenge, or 200.
 func (s *Server) ping(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.access.Authenticate(credential(r)); err != nil {
+	if _, err := s.access.Authenticate(r.Context(), credential(r)); err != nil {
 		s.deny(w, r, err)
 		return
 	}

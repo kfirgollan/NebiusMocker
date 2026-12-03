@@ -266,6 +266,14 @@ type fakeTokens map[string]string
 
 func (t fakeTokens) Principal(tok string) (string, bool) { p, ok := t[tok]; return p, ok }
 
+// fakeNodes maps node credentials to the service accounts they act as.
+type fakeNodes map[string]string
+
+func (n fakeNodes) Principal(_ context.Context, cred string) (string, bool) {
+	p, ok := n[cred]
+	return p, ok
+}
+
 // fakeAuthorizer allows a permission when the principal's grants contain its verb.
 type fakeAuthorizer map[string][]string // principal → verbs
 

@@ -365,7 +365,16 @@ type fakePeers struct {
 	compute  *fakeCompute
 	vpc      *fakeVPC
 	releases *fakeReleases
+	// noLogs disables the logging module.
+	noLogs bool
 }
+
+// nopLogs is an enabled logging module that drops entries.
+type nopLogs struct{}
+
+func (nopLogs) Append(context.Context, []peer.LogEntry) error { return nil }
+
+func (p fakePeers) Logs() (peer.Logs, bool) { return nopLogs{}, !p.noLogs }
 
 func (p fakePeers) ComputeNodes() (peer.ComputeNodes, bool) { return p.compute, p.compute != nil }
 
@@ -529,6 +538,12 @@ type env struct {
 
 func newEnv(t *testing.T, versions ...string) *env {
 	t.Helper()
+	return newEnvWith(t, fakePeers{}, versions...)
+}
+
+// newEnvWith is newEnv with the modules disabled flags of disabled (noLogs).
+func newEnvWith(t *testing.T, disabled fakePeers, versions ...string) *env {
+	t.Helper()
 	if len(versions) == 0 {
 		versions = []string{"1.34", "1.35", "1.36"}
 	}
@@ -542,7 +557,7 @@ func newEnv(t *testing.T, versions ...string) *env {
 	}
 	e.svc, err = domain.New(domain.Deps{
 		Clusters: e.clusters, NodeGroups: e.groups, Bindings: &fakeBindings{}, Backend: e.backend,
-		Peers: fakePeers{compute: e.compute, vpc: e.vpc, releases: e.releases}, Hierarchy: fakeHierarchy{vpc: e.vpc}, Quota: e.quota,
+		Peers: fakePeers{compute: e.compute, vpc: e.vpc, releases: e.releases, noLogs: disabled.noLogs}, Hierarchy: fakeHierarchy{vpc: e.vpc}, Quota: e.quota,
 		Ops: inlineOps{}, IDs: ids, Clock: clock.NewManual(t0),
 		Config: domain.Config{ProjectID: projectID, Versions: versions},
 	})

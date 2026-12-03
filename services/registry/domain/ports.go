@@ -109,6 +109,17 @@ type IDGenerator interface {
 	New(typ string) (string, error)
 }
 
+// NodeIdentities resolves Managed Kubernetes node credentials
+// (peer.NodeCredentials of the mk8s module, looked up at call time).
+// Nodes pull from Container Registry as their node group's service account,
+// without imagePullSecrets.
+type NodeIdentities interface {
+	// Principal returns the service account a node credential acts as; ok
+	// is false for an invalid credential, a node group without a service
+	// account, or when Managed Kubernetes is not enabled.
+	Principal(ctx context.Context, credential string) (principalID string, ok bool)
+}
+
 // Endpoint reports the docker-facing registry host ("host:port"), used for
 // status.registry_fqdn.
 type Endpoint interface {

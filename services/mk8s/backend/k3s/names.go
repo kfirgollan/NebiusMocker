@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -102,6 +103,9 @@ type agentSpec struct {
 	GPUs   int                `json:"gpus"`
 	// MaxPods is the kubelet's max-pods; 0 keeps the kubelet default (110).
 	MaxPods int `json:"max_pods"`
+	// Registries is the node's registries.yaml ("": none); it carries the
+	// node's Container Registry credential.
+	Registries string `json:"-"`
 }
 
 func specHash(s agentSpec) string {
@@ -110,10 +114,39 @@ func specHash(s agentSpec) string {
 		GPUs  int    `json:"gpus"`
 		// omitempty: agents started before max_pods existed keep their hash.
 		MaxPods int `json:"max_pods,omitempty"`
-	}{s.Image, s.GPUs, s.MaxPods}) //nolint:errchkjson // plain strings, maps and ints always marshal
+		// Registries is a digest: the file holds a credential.
+		Registries string `json:"registries,omitempty"`
+	}{s.Image, s.GPUs, s.MaxPods, digest(s.Registries)}) //nolint:errchkjson // plain strings, maps and ints always marshal
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
 }
+
+func digest(s string) string {
+	if s == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// LabelNodeGroupID is the Kubernetes Node label naming the node's node group;
+// Nebius' own public deployments (nebius/soperator,
+// nebius-solutions-library) select mk8s nodes with it.
+const LabelNodeGroupID = "nebius.com/node-group-id"
+
+// withNodeGroupLabel is the group's labels plus LabelNodeGroupID.
+func withNodeGroupLabel(labels map[string]string, nodeGroupID string) map[string]string {
+	out := maps.Clone(labels)
+	if out == nil {
+		out = map[string]string{}
+	}
+	out[LabelNodeGroupID] = nodeGroupID
+	return out
+}
+
+// providerID is a Node's spec.providerID, naming its compute instance. The
+// format is the mock's: Nebius does not document its providerID.
+func providerID(instanceID string) string { return "nebius://" + instanceID }
 
 // kubeletLabel reports whether the kubelet may set label key on its own
 // Node (the NodeRestriction admission plugin keeps kubernetes.io and k8s.io

@@ -130,7 +130,7 @@ func (r *rollout) remove(ctx context.Context, n int) (bool, error) {
 
 // ensure hands the current nodes to the backend and records the progress.
 func (r *rollout) ensure(ctx context.Context) error {
-	ready, err := r.s.d.Backend.EnsureNodes(ctx, backendGroup(r.g, r.all()))
+	ready, err := r.s.d.Backend.EnsureNodes(ctx, r.s.backendGroup(r.g, r.all()))
 	if err != nil {
 		return err
 	}

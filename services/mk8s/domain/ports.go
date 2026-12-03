@@ -60,6 +60,19 @@ type Backend interface {
 	Close(ctx context.Context) error
 }
 
+// ReleaseBackend is implemented by backends that run Kubernetes (k3s): it
+// installs Applications releases (Helm charts) into a cluster. A backend
+// without it (mock) installs nothing, and releases are inventory only.
+type ReleaseBackend interface {
+	// InstallRelease installs or upgrades r's charts in order and waits
+	// until Helm finished; a Helm failure is reported in the result, not
+	// as an error.
+	InstallRelease(ctx context.Context, r peer.K8sRelease) (peer.K8sReleaseResult, error)
+	// UninstallRelease removes what InstallRelease installed for the
+	// release; nothing installed, or an unknown cluster, is not an error.
+	UninstallRelease(ctx context.Context, clusterID, releaseID string) error
+}
+
 // BackendCluster is the desired control plane of one cluster.
 type BackendCluster struct {
 	// ID is the cluster NID (mk8scluster-…); backends key their state by it.
@@ -78,6 +91,12 @@ type BackendCluster struct {
 	AllowedCIDRs []string
 	// EtcdClusterSize is the effective etcd size (1 or 3).
 	EtcdClusterSize int64
+	// SubnetID is the control-plane subnet (where load balancer listeners
+	// and their private addresses live).
+	SubnetID string
+	// AuditLogs asks for the API server's audit events in the project's
+	// Logging bucket sp_mk8s_audit_logs (spec.control_plane.audit_logs set).
+	AuditLogs bool
 }
 
 // ClusterEndpoint is how to reach a ready control plane. Endpoints are
@@ -136,6 +155,11 @@ type BackendNode struct {
 	// GPUs is the GPU count of the preset (compute platform catalog), 0 for
 	// CPU presets.
 	GPUs int
+	// RegistryCredential is the node's Container Registry credential (see
+	// Service.Principal): a backend that runs a kubelet (k3s) has the node's
+	// container runtime pull registry images with it, as the node group's
+	// service account, without imagePullSecrets.
+	RegistryCredential string
 }
 
 // NodeTaint is a Kubernetes Node taint; Effect is "NoSchedule",
@@ -225,6 +249,7 @@ type Peers interface {
 	NetworkInterfaces() (peer.NetworkInterfaces, bool)
 	Networks() (peer.Networks, bool)
 	ClusterReleases() (peer.ClusterReleases, bool)
+	Logs() (peer.Logs, bool)
 }
 
 // Hierarchy resolves resource ancestry (satisfied by *authz.Engine). It is

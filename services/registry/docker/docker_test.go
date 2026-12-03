@@ -21,18 +21,18 @@ type fakeAccess struct {
 	seen []domain.AccessRequest
 }
 
-func (f *fakeAccess) Authenticate(token string) (string, error) {
+func (f *fakeAccess) Authenticate(_ context.Context, token string) (string, error) {
 	if token != "good" {
 		return "", errs.Unauthenticated("bad token")
 	}
 	return "tenantuseraccount-x", nil
 }
 
-func (f *fakeAccess) Authorize(_ context.Context, req domain.AccessRequest) error {
+func (f *fakeAccess) Authorize(ctx context.Context, req domain.AccessRequest) error {
 	f.mu.Lock()
 	f.seen = append(f.seen, req)
 	f.mu.Unlock()
-	if _, err := f.Authenticate(req.Token); err != nil {
+	if _, err := f.Authenticate(ctx, req.Token); err != nil {
 		return err
 	}
 	switch {

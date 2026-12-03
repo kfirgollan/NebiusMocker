@@ -82,7 +82,7 @@ func TestEnsureClusterServerSpec(t *testing.T) {
 	if diff := cmp.Diff(wantLabels, spec.Labels); diff != "" {
 		t.Errorf("server labels mismatch (-want +got):\n%s", diff)
 	}
-	if want := []dockerhost.PortBinding{{ContainerPort: "6443/tcp", HostIP: "10.1.2.3"}}; !slices.Equal(spec.Ports, want) {
+	if want := []dockerhost.PortBinding{{ContainerPort: "6443/tcp", HostIP: "10.1.2.3"}, {ContainerPort: "7443/tcp", HostIP: "10.1.2.3"}}; !slices.Equal(spec.Ports, want) {
 		t.Errorf("server ports = %v, want %v", spec.Ports, want)
 	}
 	for _, want := range []string{
@@ -118,9 +118,9 @@ func TestEnsureClusterServerSpec(t *testing.T) {
 	if string(build.kc.CA) != testCA || string(build.kc.Cert) != "CERT" || string(build.kc.Key) != "KEY" {
 		t.Errorf("Kubernetes client credentials = %+v, want the ones of k3s.yaml", build.kc)
 	}
-	wantURL := "https://k8s.test:" + port
+	pub := h.docker.containerNamed(t, h.b.serverName(testCluster)).Ports[publicPort][0].HostPort
 	want := ep
-	want.PublicEndpoint, want.PrivateEndpoint, want.CACertificate, want.KubernetesVersion = wantURL, wantURL, testCA, "1.35.10"
+	want.PublicEndpoint, want.PrivateEndpoint, want.CACertificate, want.KubernetesVersion = "https://k8s.test:"+pub, "https://k8s.test:"+port, testCA, "1.35.10"
 	if diff := cmp.Diff(want, ep); diff != "" {
 		t.Errorf("endpoint mismatch (-want +got):\n%s", diff)
 	}
@@ -234,14 +234,16 @@ func TestEnsureClusterPrivateOnly(t *testing.T) {
 	if ep.PublicEndpoint != "" || !strings.HasPrefix(ep.PrivateEndpoint, "https://k8s.test:") {
 		t.Fatalf("endpoint = %+v, want no public endpoint and a private https://k8s.test:<port>", ep)
 	}
-	// Asking again, now with a public endpoint, returns the same address as public.
+	// Asking again, now with a public endpoint, adds the public port; the
+	// private endpoint stays.
 	c.PublicEndpoint = true
 	again, err := h.b.EnsureCluster(t.Context(), c)
 	if err != nil {
 		t.Fatalf("second EnsureCluster: %v", err)
 	}
-	if again.PublicEndpoint != ep.PrivateEndpoint {
-		t.Fatalf("public endpoint after enabling = %q, want %q", again.PublicEndpoint, ep.PrivateEndpoint)
+	pub := h.docker.containerNamed(t, h.b.serverName(testCluster)).Ports[publicPort][0].HostPort
+	if again.PublicEndpoint != "https://k8s.test:"+pub || again.PrivateEndpoint != ep.PrivateEndpoint {
+		t.Fatalf("endpoints after enabling = %+v, want public on port %s and private %s", again, pub, ep.PrivateEndpoint)
 	}
 }
 
@@ -334,7 +336,6 @@ func TestEnsureClusterRejects(t *testing.T) {
 		name   string
 		mutate func(*domain.BackendCluster)
 	}{
-		{name: "allowed cidrs", mutate: func(c *domain.BackendCluster) { c.AllowedCIDRs = []string{"10.0.0.0/8"} }},
 		{name: "unknown version", mutate: func(c *domain.BackendCluster) { c.Version = "1.99" }},
 		{name: "bad service cidr", mutate: func(c *domain.BackendCluster) { c.ServiceCIDR = "nope" }},
 	}
@@ -378,5 +379,74 @@ func TestWebhookConfigIsKubeconfig(t *testing.T) {
 	}
 	if len(cfg.Clusters) != 1 || cfg.Clusters[0].Cluster.Server != "https://h:1/mk8s/v1/clusters/c-1/tokenreview" || !cfg.Clusters[0].Cluster.Insecure {
 		t.Fatalf("webhook config = %+v", cfg)
+	}
+}
+
+// TestEnsureClusterFirewall: allowed_cidrs filters the public endpoint's
+// port inside the server container; no CIDRs leaves it open. Every call
+// reapplies the rules, so an update takes effect without a restart.
+func TestEnsureClusterFirewall(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	c := testClusterSpec(testCluster)
+	c.AllowedCIDRs = []string{"203.0.113.0/24", "10.0.0.0/8"}
+	if _, err := h.b.EnsureCluster(t.Context(), c); err != nil {
+		t.Fatalf("EnsureCluster: %v", err)
+	}
+	c.AllowedCIDRs = nil
+	if _, err := h.b.EnsureCluster(t.Context(), c); err != nil {
+		t.Fatalf("second EnsureCluster: %v", err)
+	}
+	execs := h.docker.Execs()
+	if len(execs) != 2 {
+		t.Fatalf("execs = %d, want one firewall script per EnsureCluster", len(execs))
+	}
+	restricted, open := strings.Join(execs[0].Spec.Cmd, " "), strings.Join(execs[1].Spec.Cmd, " ")
+	for _, want := range []string{
+		"--dport 7443 -j REDIRECT --to-ports 6443", "--ctorigdstport 7443 -j " + publicChain,
+		"-s 203.0.113.0/24 -j RETURN", "-s 10.0.0.0/8 -j RETURN", "-j REJECT --reject-with tcp-reset",
+	} {
+		if !strings.Contains(restricted, want) {
+			t.Errorf("firewall script lacks %q:\n%s", want, restricted)
+		}
+	}
+	if strings.Contains(open, "REJECT") || !strings.Contains(open, "iptables -F "+publicChain) {
+		t.Errorf("open firewall script = %s, want the chain flushed and no REJECT", open)
+	}
+}
+
+// TestEnsureClusterAuditLogs: audit logs restart the server with the audit
+// policy and the webhook to the mocker, authenticated by the cluster token.
+func TestEnsureClusterAuditLogs(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	c := testClusterSpec(testCluster)
+	if _, err := h.b.EnsureCluster(t.Context(), c); err != nil {
+		t.Fatalf("EnsureCluster: %v", err)
+	}
+	first := h.docker.containerNamed(t, h.b.serverName(testCluster)).ID
+	c.AuditLogs = true
+	if _, err := h.b.EnsureCluster(t.Context(), c); err != nil {
+		t.Fatalf("EnsureCluster with audit logs: %v", err)
+	}
+	ctr := h.docker.containerNamed(t, h.b.serverName(testCluster))
+	if ctr.ID == first {
+		t.Fatal("turning audit logs on kept the server; want it replaced with the audit flags")
+	}
+	spec := h.docker.spec(h.b.serverName(testCluster))
+	if !slices.Contains(spec.Cmd, "--kube-apiserver-arg=audit-webhook-config-file="+auditWebhookPath) ||
+		!slices.Contains(spec.Cmd, "--kube-apiserver-arg=audit-policy-file="+auditPolicyPath) {
+		t.Errorf("server command %v lacks the audit flags", spec.Cmd)
+	}
+	hook := fileContent(t, spec, auditWebhookPath)
+	if !strings.Contains(hook, "/mk8s/v1/clusters/"+testCluster+"/audit") || !strings.Contains(hook, auditToken(h.b.secret, testCluster)) {
+		t.Errorf("audit webhook config = %q", hook)
+	}
+	if !h.b.VerifyAuditToken(testCluster, auditToken(h.b.secret, testCluster)) || h.b.VerifyAuditToken(testCluster, "nope") ||
+		h.b.VerifyAuditToken("mk8scluster-other", auditToken(h.b.secret, testCluster)) {
+		t.Error("VerifyAuditToken accepts the wrong tokens")
+	}
+	if !strings.Contains(fileContent(t, spec, auditPolicyPath), "verbs: [create, update, patch, delete, deletecollection]") {
+		t.Error("audit policy does not log the writing verbs")
 	}
 }

@@ -92,7 +92,7 @@ func (s *Service) reconcile(ctx context.Context, c *mk8spb.Cluster, g *mk8spb.No
 	if err != nil {
 		return s.failNodes(ctx, g, nodes, err)
 	}
-	ready, err := s.d.Backend.EnsureNodes(ctx, backendGroup(g, nodes))
+	ready, err := s.d.Backend.EnsureNodes(ctx, s.backendGroup(g, nodes))
 	if err != nil {
 		return s.failNodes(ctx, g, nodes, err)
 	}
@@ -228,7 +228,7 @@ func (s *Service) removeNodeGroupLocked(ctx context.Context, g *mk8spb.NodeGroup
 			return err
 		}
 	}
-	if _, err := s.d.Backend.EnsureNodes(ctx, backendGroup(g, nil)); err != nil {
+	if _, err := s.d.Backend.EnsureNodes(ctx, s.backendGroup(g, nil)); err != nil {
 		return err
 	}
 	return s.d.NodeGroups.Delete(ctx, id)
@@ -270,7 +270,7 @@ var taintEffects = map[mk8spb.NodeTaint_Effect]string{
 	mk8spb.NodeTaint_PREFER_NO_SCHEDULE: "PreferNoSchedule",
 }
 
-func backendGroup(g *mk8spb.NodeGroup, nodes []peer.NodeInstance) BackendNodeGroup {
+func (s *Service) backendGroup(g *mk8spb.NodeGroup, nodes []peer.NodeInstance) BackendNodeGroup {
 	t := g.GetSpec().GetTemplate()
 	bg := BackendNodeGroup{
 		ClusterID: g.GetMetadata().GetParentId(), NodeGroupID: g.GetMetadata().GetId(), Name: g.GetMetadata().GetName(),
@@ -285,6 +285,7 @@ func backendGroup(g *mk8spb.NodeGroup, nodes []peer.NodeInstance) BackendNodeGro
 		bg.Nodes = append(bg.Nodes, BackendNode{
 			Name: n.Name, InstanceID: n.ID, PrivateIP: n.PrivateIP, PublicIP: n.PublicIP,
 			Platform: t.GetResources().GetPlatform(), Preset: t.GetResources().GetPreset(), GPUs: n.Resources.GPUs,
+			RegistryCredential: s.nodeCredential(bg.NodeGroupID, n.ID),
 		})
 	}
 	return bg

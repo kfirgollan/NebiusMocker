@@ -1,7 +1,10 @@
 package mk8s
 
 import (
+	"context"
+
 	"github.com/kfirgollan/NebiusMocker/pkg/peer"
+	"github.com/kfirgollan/NebiusMocker/services/mk8s/api"
 	"github.com/kfirgollan/NebiusMocker/services/mk8s/domain"
 )
 
@@ -29,6 +32,31 @@ func (p peers) NetworkInterfaces() (peer.NetworkInterfaces, bool) {
 
 func (p peers) Networks() (peer.Networks, bool) { return peer.Lookup(p.d, peer.NetworksKey) }
 
+func (p peers) Logs() (peer.Logs, bool) { return peer.Lookup(p.d, peer.LogsKey) }
+
 func (p peers) ClusterReleases() (peer.ClusterReleases, bool) {
 	return peer.Lookup(p.d, peer.ClusterReleasesKey)
+}
+
+// auditTokens is a backend whose API servers post audit events with a
+// per-cluster token (the k3s backend).
+type auditTokens interface {
+	VerifyAuditToken(clusterID, token string) bool
+}
+
+// auditClusters joins the domain (which clusters log) and the backend (the
+// tokens their API servers present) for the audit webhook.
+type auditClusters struct {
+	svc    *domain.Service
+	tokens auditTokens
+}
+
+var _ api.AuditClusters = auditClusters{}
+
+func (a auditClusters) AuditTarget(ctx context.Context, clusterID string) (string, bool) {
+	return a.svc.AuditTarget(ctx, clusterID)
+}
+
+func (a auditClusters) VerifyAuditToken(clusterID, token string) bool {
+	return a.tokens.VerifyAuditToken(clusterID, token)
 }

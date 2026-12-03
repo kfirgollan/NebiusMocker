@@ -25,8 +25,10 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/config"
 	"github.com/kfirgollan/NebiusMocker/pkg/mocker"
 	"github.com/kfirgollan/NebiusMocker/pkg/testkit"
+	"github.com/kfirgollan/NebiusMocker/services/applications"
 	"github.com/kfirgollan/NebiusMocker/services/compute"
 	"github.com/kfirgollan/NebiusMocker/services/iam"
+	"github.com/kfirgollan/NebiusMocker/services/logging"
 	"github.com/kfirgollan/NebiusMocker/services/mk8s"
 	"github.com/kfirgollan/NebiusMocker/services/vpc"
 	"github.com/kfirgollan/NebiusMocker/test/internal/testca"
@@ -65,7 +67,7 @@ func startMocker(t *testing.T) *env {
 	ca := testca.New(t, names, nil)
 	port := freePort(t)
 	d.owner = fmt.Sprintf("https://host.docker.internal:%d", port) // the k3s backend's default webhook URL
-	inst := testkit.StartT(t, []mocker.Module{iam.New(), vpc.New(), compute.New(), mk8s.New()},
+	inst := testkit.StartT(t, []mocker.Module{iam.New(), vpc.New(), compute.New(), mk8s.New(), applications.New(), logging.New()},
 		testkit.WithAuthnRequired(), testkit.WithAuthz(authz.ModeEnforce), testkit.WithLogs(),
 		testkit.WithConfig(func(c *config.Config) {
 			c.Listen = fmt.Sprintf("127.0.0.1:%d", port)

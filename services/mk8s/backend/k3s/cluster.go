@@ -19,6 +19,8 @@ import (
 const (
 	adminKubeconfigPath = "/etc/rancher/k3s/k3s.yaml"
 	webhookConfigPath   = "/etc/nebius-mocker/token-webhook.yaml"
+	auditPolicyPath     = "/etc/nebius-mocker/audit-policy.yaml"
+	auditWebhookPath    = "/etc/nebius-mocker/audit-webhook.yaml"
 	// rbacManifestPath is in k3s's auto-deploy directory: the server applies
 	// it at startup.
 	rbacManifestPath = "/var/lib/rancher/k3s/server/manifests/nebius-mocker-rbac.yaml"
@@ -80,6 +82,53 @@ subjects:
 - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "nebius:editor"}
 `
 
+// auditPolicy is the API server's audit policy when audit logs are on.
+// Nebius documents audit logs as "metadata about operations that modify a
+// cluster": Metadata level for the writing verbs, nothing else (mock: the
+// exact policy is not documented).
+const auditPolicy = `apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: [RequestReceived]
+rules:
+- level: Metadata
+  verbs: [create, update, patch, delete, deletecollection]
+- level: None
+`
+
+// auditWebhookConfig is the kubeconfig the API server posts audit event
+// batches with: the mocker's audit webhook, authenticated by a per-cluster
+// token.
+func auditWebhookConfig(base, clusterID, token string) string {
+	server := base + "/mk8s/v1/clusters/" + clusterID + "/audit"
+	insecure := ""
+	if strings.HasPrefix(base, "https://") {
+		insecure = "\n    insecure-skip-tls-verify: true"
+	}
+	return `apiVersion: v1
+kind: Config
+clusters:
+- name: nebius-mocker
+  cluster:
+    server: ` + server + insecure + `
+users:
+- name: kube-apiserver
+  user: {token: ` + token + `}
+contexts:
+- name: audit
+  context: {cluster: nebius-mocker, user: kube-apiserver}
+current-context: audit
+`
+}
+
+// serverKey is what a server container is started with, beyond its data:
+// a different key replaces the container (same volume and ports).
+func serverKey(image string, c domain.BackendCluster) string {
+	if c.AuditLogs {
+		return image + " audit-logs"
+	}
+	return image
+}
+
 // webhookConfig is the kubeconfig the API server calls the TokenReview
 // webhook with. The webhook is the mocker's own edge; with a TLS edge the
 // certificate is the user's (issued for the API names, not for
@@ -114,50 +163,58 @@ func (b *Backend) EnsureCluster(ctx context.Context, c domain.BackendCluster) (d
 	if !ok {
 		return domain.ClusterEndpoint{}, b.CheckVersion(c.Version)
 	}
-	if len(c.AllowedCIDRs) > 0 {
-		// Every client of a local API server comes through the Docker host's
-		// published port, so a source restriction cannot be applied.
-		return domain.ClusterEndpoint{}, errs.BadRequest(errs.Violation{
-			Field:   "spec.control_plane.endpoints.public_endpoint.allowed_cidrs",
-			Message: "the k3s backend cannot restrict API server clients by CIDR; leave allowed_cidrs empty",
-		})
+	ep, serverID, err := b.ensureServer(ctx, c, image)
+	if err != nil {
+		return domain.ClusterEndpoint{}, err
 	}
+	if err := b.applyFirewall(ctx, c.ID, serverID, c.AllowedCIDRs); err != nil {
+		return domain.ClusterEndpoint{}, err
+	}
+	return forCluster(ep, c), nil
+}
+
+// ensureServer starts, replaces or reattaches the cluster's server and
+// returns its endpoints and container ID.
+func (b *Backend) ensureServer(ctx context.Context, c domain.BackendCluster, image string) (domain.ClusterEndpoint, string, error) {
+	key := serverKey(image, c)
 	serviceCIDR, err := resolveServiceCIDR(c.ServiceCIDR)
 	if err != nil {
-		return domain.ClusterEndpoint{}, err
+		return domain.ClusterEndpoint{}, "", err
 	}
-	if st, ok := b.cluster(c.ID); ok && st.image == image {
+	if st, ok := b.cluster(c.ID); ok && st.key == key {
 		if _, err := b.docker.InspectContainer(ctx, st.serverID); err == nil {
-			return forCluster(st.endpoint, c), nil
+			b.trackLB(c, st.kube)
+			return st.endpoint, st.serverID, nil
 		}
 	}
-	port := ""
+	var ports [2]string
 	existing, err := b.docker.InspectContainer(ctx, b.serverName(c.ID))
 	switch {
-	case err == nil && existing.Running && existing.Labels[labelSpec] == image:
-		return b.attach(ctx, c, existing, image)
+	case err == nil && existing.Running && existing.Labels[labelSpec] == key:
+		return b.attach(ctx, c, existing, key)
 	case err == nil:
-		// A new version or a stopped server: replace the container, keep
-		// the data volume and the published port.
-		port, _ = hostPort(existing)
+		// A new version, audit setting or a stopped server: replace the
+		// container, keep the data volume and the published ports.
+		ports[0], _ = hostPortOf(existing, apiPort)
+		ports[1], _ = hostPortOf(existing, publicPort)
 		if err := b.docker.RemoveContainer(ctx, existing.ID); err != nil {
-			return domain.ClusterEndpoint{}, fmt.Errorf("replace k3s server of %s: %w", c.ID, err)
+			return domain.ClusterEndpoint{}, "", fmt.Errorf("replace k3s server of %s: %w", c.ID, err)
 		}
 	case !errors.Is(err, dockerhost.ErrNotFound):
-		return domain.ClusterEndpoint{}, fmt.Errorf("inspect k3s server of %s: %w", c.ID, err)
+		return domain.ClusterEndpoint{}, "", fmt.Errorf("inspect k3s server of %s: %w", c.ID, err)
 	}
-	id, err := b.startServer(ctx, c, image, serviceCIDR, port)
+	id, err := b.startServer(ctx, c, image, key, serviceCIDR, ports)
 	if err != nil {
-		return domain.ClusterEndpoint{}, err
+		return domain.ClusterEndpoint{}, "", err
 	}
 	ctr, err := b.docker.InspectContainer(ctx, id)
 	if err != nil {
-		return domain.ClusterEndpoint{}, fmt.Errorf("inspect k3s server of %s: %w", c.ID, err)
+		return domain.ClusterEndpoint{}, "", fmt.Errorf("inspect k3s server of %s: %w", c.ID, err)
 	}
-	return b.attach(ctx, c, ctr, image)
+	return b.attach(ctx, c, ctr, key)
 }
 
-func (b *Backend) startServer(ctx context.Context, c domain.BackendCluster, image, serviceCIDR, port string) (string, error) {
+func (b *Backend) startServer(ctx context.Context, c domain.BackendCluster, image, key, serviceCIDR string, ports [2]string) (string, error) {
 	if err := b.docker.EnsureImage(ctx, image); err != nil {
 		return "", fmt.Errorf("pull %s: %w", image, err)
 	}
@@ -177,6 +234,9 @@ func (b *Backend) startServer(ctx context.Context, c domain.BackendCluster, imag
 		"server",
 		"--disable-agent", // like Nebius: the control plane is not one of the cluster's nodes
 		"--disable=traefik",
+		// LoadBalancer Services get VPC addresses from the mocker (lb.go),
+		// not node addresses from k3s's klipper-lb.
+		"--disable=servicelb",
 		"--service-cidr=" + serviceCIDR,
 		"--kube-apiserver-arg=authentication-token-webhook-config-file=" + webhookConfigPath,
 		"--kube-apiserver-arg=authentication-token-webhook-version=v1",
@@ -184,6 +244,21 @@ func (b *Backend) startServer(ctx context.Context, c domain.BackendCluster, imag
 	}
 	for _, s := range sans {
 		cmd = append(cmd, "--tls-san="+s)
+	}
+	files := []dockerhost.File{
+		{Path: webhookConfigPath, Mode: 0o600, Content: []byte(webhookConfig(b.webhookURL, c.ID))},
+		{Path: rbacManifestPath, Mode: 0o600, Content: []byte(rbacManifest)},
+	}
+	if c.AuditLogs {
+		cmd = append(cmd,
+			"--kube-apiserver-arg=audit-policy-file="+auditPolicyPath,
+			"--kube-apiserver-arg=audit-webhook-config-file="+auditWebhookPath,
+			"--kube-apiserver-arg=audit-webhook-batch-max-wait=1s",
+		)
+		files = append(files,
+			dockerhost.File{Path: auditPolicyPath, Mode: 0o600, Content: []byte(auditPolicy)},
+			dockerhost.File{Path: auditWebhookPath, Mode: 0o600, Content: []byte(auditWebhookConfig(b.webhookURL, c.ID, auditToken(b.secret, c.ID)))},
+		)
 	}
 	spec := dockerhost.ContainerSpec{
 		Name:       b.serverName(c.ID),
@@ -195,15 +270,22 @@ func (b *Backend) startServer(ctx context.Context, c domain.BackendCluster, imag
 		Tmpfs:      map[string]string{"/run": "", "/var/run": ""},
 		Network:    b.networkName(c.ID),
 		Aliases:    []string{serverAlias(c.ID)},
-		Ports:      []dockerhost.PortBinding{{ContainerPort: apiPort, HostIP: b.cfg.BindIP, HostPort: port}},
+		Ports: []dockerhost.PortBinding{
+			{ContainerPort: apiPort, HostIP: b.cfg.BindIP, HostPort: ports[0]},
+			{ContainerPort: publicPort, HostIP: b.cfg.BindIP, HostPort: ports[1]},
+		},
 		ExtraHosts: []string{"host.docker.internal:host-gateway"},
 		Binds:      []string{b.volumeName(c.ID) + ":" + dataDir},
-		Files: []dockerhost.File{
-			{Path: webhookConfigPath, Mode: 0o600, Content: []byte(webhookConfig(b.webhookURL, c.ID))},
-			{Path: rbacManifestPath, Mode: 0o600, Content: []byte(rbacManifest)},
-		},
+		Files:      files,
 	}
-	spec.Labels[labelSpec] = image
+	spec.Labels[labelSpec] = key
+	regs, err := b.registries.forServer()
+	if err != nil {
+		return "", err
+	}
+	if regs != nil {
+		spec.Files = append(spec.Files, dockerhost.File{Path: registriesPath, Mode: 0o600, Content: regs})
+	}
 	id, err := b.docker.CreateContainer(ctx, spec)
 	if err != nil {
 		return "", fmt.Errorf("create k3s server of %s: %w", c.ID, err)
@@ -217,28 +299,42 @@ func (b *Backend) startServer(ctx context.Context, c domain.BackendCluster, imag
 
 // attach waits for the server's API, reads its admin credentials and CA, and
 // records the cluster.
-func (b *Backend) attach(ctx context.Context, c domain.BackendCluster, ctr dockerhost.Container, image string) (domain.ClusterEndpoint, error) {
-	port, err := hostPort(ctr)
+func (b *Backend) attach(ctx context.Context, c domain.BackendCluster, ctr dockerhost.Container, key string) (domain.ClusterEndpoint, string, error) {
+	port, err := hostPortOf(ctr, apiPort)
 	if err != nil {
-		return domain.ClusterEndpoint{}, err
+		return domain.ClusterEndpoint{}, "", err
+	}
+	pubPort, err := hostPortOf(ctr, publicPort)
+	if err != nil {
+		return domain.ClusterEndpoint{}, "", err
 	}
 	kube, kc, err := b.waitServer(ctx, c.ID, ctr.ID, "https://"+net.JoinHostPort(b.adminHost(), port))
 	if err != nil {
-		return domain.ClusterEndpoint{}, err
+		return domain.ClusterEndpoint{}, "", err
 	}
 	version, err := kube.Version(ctx)
 	if err != nil {
-		return domain.ClusterEndpoint{}, fmt.Errorf("version of %s: %w", c.ID, err)
+		return domain.ClusterEndpoint{}, "", fmt.Errorf("version of %s: %w", c.ID, err)
 	}
-	url := "https://" + net.JoinHostPort(b.cfg.EndpointHost, port)
 	ep := domain.ClusterEndpoint{
-		// One network: the private endpoint is the same local address.
-		PublicEndpoint: url, PrivateEndpoint: url, CACertificate: string(kc.CA), KubernetesVersion: version,
+		// Both endpoints are on the Docker host; the public one is the port
+		// public_endpoint.allowed_cidrs applies to (applyFirewall).
+		PublicEndpoint:  "https://" + net.JoinHostPort(b.cfg.EndpointHost, pubPort),
+		PrivateEndpoint: "https://" + net.JoinHostPort(b.cfg.EndpointHost, port),
+		CACertificate:   string(kc.CA), KubernetesVersion: version,
 	}
 	b.mu.Lock()
-	b.clusters[c.ID] = &clusterState{serverID: ctr.ID, endpoint: ep, kube: kube, image: image}
+	b.clusters[c.ID] = &clusterState{serverID: ctr.ID, endpoint: ep, kube: kube, key: key}
 	b.mu.Unlock()
-	return forCluster(ep, c), nil
+	b.trackLB(c, kube)
+	return ep, ctr.ID, nil
+}
+
+// trackLB hands the cluster to the LoadBalancer Service controller.
+func (b *Backend) trackLB(c domain.BackendCluster, kube kubeAPI) {
+	if api, ok := kube.(serviceAPI); ok {
+		b.lb.track(c.ID, lbCluster{projectID: c.ProjectID, subnetID: c.SubnetID, api: api})
+	}
 }
 
 // waitServer polls until the API server answers /readyz with the admin
@@ -304,6 +400,9 @@ func (b *Backend) startFailure(ctx context.Context, clusterID, containerID, caus
 // DeleteCluster implements domain.Backend: it removes every container,
 // volume and network of the cluster.
 func (b *Backend) DeleteCluster(ctx context.Context, clusterID string) error {
+	if err := b.lb.forget(ctx, clusterID); err != nil {
+		return fmt.Errorf("delete k3s cluster %s: load balancers: %w", clusterID, err)
+	}
 	b.mu.Lock()
 	delete(b.clusters, clusterID)
 	b.mu.Unlock()

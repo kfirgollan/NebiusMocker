@@ -76,8 +76,9 @@ func envFromMake(t *testing.T) e2eEnv {
 
 // startMocker runs the nebius-mocker image on Harbor's network with the
 // Harbor backend, enforced authz and required authn, plus extra docker run
-// args and NEBIUS_MOCKER_* settings, and waits until it serves.
-func startMocker(t *testing.T, d *dockerEnv, e e2eEnv, settings map[string]string, args ...string) {
+// args and NEBIUS_MOCKER_* settings, and waits until it serves. It returns
+// the container name.
+func startMocker(t *testing.T, d *dockerEnv, e e2eEnv, settings map[string]string, args ...string) string {
 	t.Helper()
 	env := map[string]string{
 		"AUTHN": "required", "AUTHZ": "enforce", "IDS": "random",
@@ -94,6 +95,7 @@ func startMocker(t *testing.T, d *dockerEnv, e e2eEnv, settings map[string]strin
 	runArgs = append(append(runArgs, args...), e.image)
 	name := d.runContainer(t, "nebius-mocker", runArgs...)
 	d.waitLog(t, name, "nebius-mocker listening")
+	return name
 }
 
 // TestStaticTokenLogin follows the documented short-lived-token workflow
@@ -208,50 +210,15 @@ func TestCredentialHelper(t *testing.T) {
 	tag := "v" + randomSuffix(t)
 	ref := fmt.Sprintf("%s/%s/hello:%s", crHost, strings.TrimPrefix(regID, "registry-"), tag)
 
-	client := d.runContainer(t, "nebius-mocker-client", "--privileged", "--network", e.network,
-		"-e", "DOCKER_TLS_CERTDIR=", "-v", ca.CAFile+":/nebius-mocker-ca.crt:ro", dindImage)
-	sh := func(script string) string {
-		t.Helper()
-		return d.run(t, "exec", client, "sh", "-ec", "export PATH=/root/.nebius/bin:$PATH\n"+script)
-	}
-	eventually(t, 2*time.Minute, func() error {
-		_, err := d.try(t.Context(), "exec", client, "docker", "info")
-		return err
-	})
-
-	// The user machine: tools, then trust the mocker's CA.
-	// bash and GNU coreutils: the installer needs them (busybox mktemp rejects its template).
-	sh("apk add --no-cache --quiet bash curl coreutils")
-	sh(`cp /nebius-mocker-ca.crt /usr/local/share/ca-certificates/nebius-mocker.crt
-update-ca-certificates >/dev/null 2>&1
-mkdir -p /etc/docker/certs.d/` + crHost + `
-cp /nebius-mocker-ca.crt /etc/docker/certs.d/` + crHost + `/ca.crt`)
-	// Install the CLI with the documented installer (pinned to the tested version).
-	sh("curl -sSL " + nebiuscli.InstallerURL + " | NEBIUS_CLI_VERSION=" + nebiuscli.Version + " bash")
-	// A profile authenticated with a token file; no --insecure anywhere.
-	sh(fmt.Sprintf("printf %%s %q > /root/token\nnebius profile create mocker --endpoint api.nebius.cloud:4566 --token-file /root/token --parent-id %s </dev/null",
-		e.editorToken, e.projectID))
-	// The documented step.
-	sh("nebius registry configure-helper")
-	cfg := sh("cat /root/.docker/config.json")
-	if !strings.Contains(cfg, fmt.Sprintf("%q: %q", crHost, "nebius")) {
-		t.Fatalf("configure-helper did not register the helper for %s:\n%s", crHost, cfg)
-	}
-
+	sh := helperMachine(t, d, e, ca)
 	dockerfile, content := imageContext(t)
-	out := sh(fmt.Sprintf("mkdir -p /work\nprintf '%%b' %q > /work/Dockerfile\nprintf '%%b' %q > /work/hello.txt\ndocker build --quiet --tag %s /work >/dev/null\ndocker push %s",
-		dockerfile, content, ref, ref))
-	m := pushedDigest.FindStringSubmatch(out)
-	if m == nil {
-		t.Fatalf("docker push printed no digest:\n%s", out)
-	}
-	digest := m[1]
-	sh(fmt.Sprintf("docker rmi %s >/dev/null\n! docker image inspect %s >/dev/null 2>&1\ndocker pull %s", ref, ref, ref))
-	if got := strings.TrimSpace(sh("docker image inspect --format '{{index .RepoDigests 0}}' " + ref)); !strings.HasSuffix(got, "@"+digest) {
+	digest := sh.push(t, dockerfile, content, ref)
+	sh.run(t, fmt.Sprintf("docker rmi %s >/dev/null\n! docker image inspect %s >/dev/null 2>&1\ndocker pull %s", ref, ref, ref))
+	if got := strings.TrimSpace(sh.run(t, "docker image inspect --format '{{index .RepoDigests 0}}' "+ref)); !strings.HasSuffix(got, "@"+digest) {
 		t.Errorf("pulled image digest = %s, want @%s", got, digest)
 	}
 	// No credentials were stored: they came from the helper on every push/pull.
-	if cfg := sh("cat /root/.docker/config.json"); strings.Contains(cfg, `"auths"`) {
+	if cfg := sh.run(t, "cat /root/.docker/config.json"); strings.Contains(cfg, `"auths"`) {
 		t.Errorf("docker stored credentials although only the helper should be used:\n%s", cfg)
 	}
 
@@ -264,6 +231,64 @@ cp /nebius-mocker-ca.crt /etc/docker/certs.d/` + crHost + `/ca.crt`)
 		t.Fatalf("delete artifact: %v", err)
 	}
 	deleteRegistry(t, registries, regID)
+}
+
+// userMachine is a fresh official docker:dind container playing the user's
+// Linux machine for the credential-helper flow: it trusts the mocker's CA
+// (system store for the CLI, /etc/docker/certs.d for dockerd), resolves the
+// Nebius names to the mocker through network aliases, has the nebius CLI
+// from the documented installer with an editor profile (no --insecure), and
+// ran the documented `nebius registry configure-helper`.
+type userMachine struct {
+	d    *dockerEnv
+	name string
+}
+
+func helperMachine(t *testing.T, d *dockerEnv, e e2eEnv, ca *testca.CA) *userMachine {
+	t.Helper()
+	u := &userMachine{d: d, name: d.runContainer(t, "nebius-mocker-client", "--privileged", "--network", e.network,
+		"-e", "DOCKER_TLS_CERTDIR=", "-v", ca.CAFile+":/nebius-mocker-ca.crt:ro", dindImage)}
+	eventually(t, 2*time.Minute, func() error {
+		_, err := d.try(t.Context(), "exec", u.name, "docker", "info")
+		return err
+	})
+	// The user machine: tools, then trust the mocker's CA.
+	// bash and GNU coreutils: the installer needs them (busybox mktemp rejects its template).
+	u.run(t, "apk add --no-cache --quiet bash curl coreutils")
+	u.run(t, `cp /nebius-mocker-ca.crt /usr/local/share/ca-certificates/nebius-mocker.crt
+update-ca-certificates >/dev/null 2>&1
+mkdir -p /etc/docker/certs.d/`+crHost+`
+cp /nebius-mocker-ca.crt /etc/docker/certs.d/`+crHost+`/ca.crt`)
+	// Install the CLI with the documented installer (pinned to the tested version).
+	u.run(t, "curl -sSL "+nebiuscli.InstallerURL+" | NEBIUS_CLI_VERSION="+nebiuscli.Version+" bash")
+	// A profile authenticated with a token file; no --insecure anywhere.
+	u.run(t, fmt.Sprintf("printf %%s %q > /root/token\nnebius profile create mocker --endpoint api.nebius.cloud:4566 --token-file /root/token --parent-id %s </dev/null",
+		e.editorToken, e.projectID))
+	// The documented step.
+	u.run(t, "nebius registry configure-helper")
+	if cfg := u.run(t, "cat /root/.docker/config.json"); !strings.Contains(cfg, fmt.Sprintf("%q: %q", crHost, "nebius")) {
+		t.Fatalf("configure-helper did not register the helper for %s:\n%s", crHost, cfg)
+	}
+	return u
+}
+
+// run runs a shell script on the user machine.
+func (u *userMachine) run(t *testing.T, script string) string {
+	t.Helper()
+	return u.d.run(t, "exec", u.name, "sh", "-ec", "export PATH=/root/.nebius/bin:$PATH\n"+script)
+}
+
+// push builds the image context on the user machine and pushes it as ref
+// with the credential helper; it returns the pushed digest.
+func (u *userMachine) push(t *testing.T, dockerfile, content, ref string) string {
+	t.Helper()
+	out := u.run(t, fmt.Sprintf("mkdir -p /work\nprintf '%%b' %q > /work/Dockerfile\nprintf '%%b' %q > /work/hello.txt\ndocker build --quiet --tag %s /work >/dev/null\ndocker push %s",
+		dockerfile, content, ref, ref))
+	m := pushedDigest.FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("docker push printed no digest:\n%s", out)
+	}
+	return m[1]
 }
 
 // tlsSDK is the official Go SDK over TLS, trusting the test CA.

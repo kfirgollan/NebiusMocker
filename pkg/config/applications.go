@@ -18,7 +18,11 @@ type ApplicationsConfig struct {
 
 func defaultApplications() ApplicationsConfig {
 	return ApplicationsConfig{Products: []string{
+		// nebius/ray-cluster, grafana-and-prometheus and nvidia-device-plugin are
+		// real Marketplace slugs (nebius-solutions-library); nebius/kuberay is a
+		// deprecated mock alias of nebius/ray-cluster.
 		"nebius/soperator", "nebius/nvidia-gpu-operator", "nebius/nvidia-network-operator",
+		"nebius/ray-cluster", "nebius/grafana-and-prometheus", "nebius/nvidia-device-plugin",
 		"nebius/kuberay", "nebius/jupyterhub", "nebius/mlflow",
 	}}
 }

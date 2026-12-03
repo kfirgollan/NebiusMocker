@@ -113,12 +113,28 @@ func (m *Module) Register(_ context.Context, reg grpc.ServiceRegistrar, deps moc
 	if !isHarbor || m.cfg.Listen == listenOff {
 		return nil
 	}
-	access, err := domain.NewAccessService(deps.Authenticator, deps.Authz, registries, deps.Config.Authz, deps.Log)
+	access, err := domain.NewAccessService(deps.Authenticator, nodeIdentities{deps.Peers}, deps.Authz, registries, deps.Config.Authz, deps.Log)
 	if err != nil {
 		return err
 	}
 	m.front, err = docker.New(access, docker.Upstream{URL: hc.URL(), Username: hc.Username(), Password: hc.Password()}, deps.Log)
 	return err
+}
+
+// nodeIdentities resolves node credentials through the mk8s module's
+// peer.NodeCredentials, looked up per call: module order is not guaranteed
+// and Managed Kubernetes may be disabled (then node credentials are
+// rejected as unauthenticated).
+type nodeIdentities struct{ d *peer.Directory }
+
+var _ domain.NodeIdentities = nodeIdentities{}
+
+func (n nodeIdentities) Principal(ctx context.Context, credential string) (string, bool) {
+	nc, ok := peer.Lookup(n.d, peer.NodeCredentialsKey)
+	if !ok {
+		return "", false
+	}
+	return nc.Principal(ctx, credential)
 }
 
 // buildBackend picks the configured image backend unless WithBackend set one.

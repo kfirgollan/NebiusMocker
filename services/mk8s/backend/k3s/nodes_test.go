@@ -57,7 +57,8 @@ func TestEnsureNodesAgentSpec(t *testing.T) {
 	}
 	wantCmd := []string{
 		"agent", "--server=https://" + serverAlias(testCluster) + ":6443", "--node-name=n1",
-		"--node-label=kubernetes.io/os=linux", "--node-label=team=ml",
+		"--kubelet-arg=provider-id=nebius://computeinstance-n1",
+		"--node-label=kubernetes.io/os=linux", "--node-label=nebius.com/node-group-id=" + testGroup, "--node-label=team=ml",
 		"--node-taint=dedicated=gpu:NoSchedule", "--node-taint=spot:PreferNoSchedule",
 		"--kubelet-arg=max-pods=32",
 	}
@@ -80,7 +81,7 @@ func TestEnsureNodesAgentSpec(t *testing.T) {
 		wantUpdates = append(wantUpdates, updateCall{n, nodePatch{
 			Labels: map[string]*string{"node-role.kubernetes.io/gpu": ptr("true")},
 			Annotations: map[string]string{
-				annotationLabels: `["kubernetes.io/os","node-role.kubernetes.io/gpu","team"]`,
+				annotationLabels: `["kubernetes.io/os","nebius.com/node-group-id","node-role.kubernetes.io/gpu","team"]`,
 				annotationTaints: `[{"key":"dedicated","value":"gpu","effect":"NoSchedule"},{"key":"spot","effect":"PreferNoSchedule"}]`,
 			},
 			Taints: taints,

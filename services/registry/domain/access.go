@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	registrypb "github.com/nebius/gosdk/proto/nebius/registry/v1"
 
@@ -61,10 +62,17 @@ type TokenVerifier interface {
 	Principal(token string) (string, bool)
 }
 
+// NodeCredentialPrefix starts the credentials of Managed Kubernetes nodes
+// (issued by the mk8s module, see NodeIdentities).
+//
+//nolint:gosec // G101: a format prefix, not a credential.
+const NodeCredentialPrefix = "nmock-node."
+
 // AccessService decides docker data-plane access with Nebius IAM tokens and
 // the same authorization engine and mode as the gRPC API.
 type AccessService struct {
 	tokens     TokenVerifier
+	nodes      NodeIdentities
 	authorizer Authorizer
 	registries RegistryRepository
 	mode       authz.Mode
@@ -72,19 +80,27 @@ type AccessService struct {
 }
 
 // NewAccessService wires an AccessService. All dependencies are required.
-func NewAccessService(tokens TokenVerifier, authorizer Authorizer, registries RegistryRepository, mode authz.Mode, log *slog.Logger) (*AccessService, error) {
-	if tokens == nil || authorizer == nil || registries == nil || log == nil {
+func NewAccessService(tokens TokenVerifier, nodes NodeIdentities, authorizer Authorizer, registries RegistryRepository, mode authz.Mode, log *slog.Logger) (*AccessService, error) {
+	if tokens == nil || nodes == nil || authorizer == nil || registries == nil || log == nil {
 		return nil, errors.New("registry: access service dependencies must not be nil")
 	}
-	return &AccessService{tokens: tokens, authorizer: authorizer, registries: registries, mode: mode, log: log}, nil
+	return &AccessService{tokens: tokens, nodes: nodes, authorizer: authorizer, registries: registries, mode: mode, log: log}, nil
 }
 
 // Authenticate resolves a docker credential (the Nebius IAM token sent as the
 // password, or as a bearer token) to a principal: errs.Unauthenticated if
-// missing or unknown.
-func (s *AccessService) Authenticate(token string) (string, error) {
+// missing or unknown. A Managed Kubernetes node credential (the
+// NodeCredentialPrefix) stands for its node group's service account.
+func (s *AccessService) Authenticate(ctx context.Context, token string) (string, error) {
 	if token == "" {
 		return "", errs.Unauthenticated("registry credentials required: docker login with username iam and an IAM token as password")
+	}
+	if strings.HasPrefix(token, NodeCredentialPrefix) {
+		principal, ok := s.nodes.Principal(ctx, token)
+		if !ok {
+			return "", errs.Unauthenticated("invalid node credential, or the node group has no service account (spec.template.service_account_id)")
+		}
+		return principal, nil
 	}
 	principal, ok := s.tokens.Principal(token)
 	if !ok {
@@ -106,7 +122,7 @@ type AccessRequest struct {
 // returns errs.Unauthenticated, errs.NotFound, errs.BadState or
 // errs.PermissionDenied (only under authz enforce).
 func (s *AccessService) Authorize(ctx context.Context, req AccessRequest) error {
-	principal, err := s.Authenticate(req.Token)
+	principal, err := s.Authenticate(ctx, req.Token)
 	if err != nil {
 		return err
 	}

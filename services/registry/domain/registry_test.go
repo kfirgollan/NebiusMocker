@@ -312,8 +312,14 @@ func TestAuthorizeDocker(t *testing.T) {
 	e := newEnv(t)
 	id := e.create(t, "app").GetMetadata().GetId()
 	ns := Namespace(id)
-	tokens := fakeTokens{"viewer": "tenantuseraccount-v", "editor": "tenantuseraccount-e"}
-	authorizer := fakeAuthorizer{"tenantuseraccount-v": {"get", "list"}, "tenantuseraccount-e": {"get", "list", "create", "delete"}}
+	// A node credential that the IAM token verifier also knew would show
+	// which one was asked: node credentials only go to NodeIdentities.
+	tokens := fakeTokens{"viewer": "tenantuseraccount-v", "editor": "tenantuseraccount-e", "nmock-node.forged": "tenantuseraccount-e"}
+	nodes := fakeNodes{"nmock-node.puller": "serviceaccount-puller", "nmock-node.norole": "serviceaccount-norole"}
+	authorizer := fakeAuthorizer{
+		"tenantuseraccount-v": {"get", "list"}, "tenantuseraccount-e": {"get", "list", "create", "delete"},
+		"serviceaccount-puller": {"get", "list"},
+	}
 	tests := []struct {
 		name     string
 		mode     authz.Mode
@@ -331,11 +337,15 @@ func TestAuthorizeDocker(t *testing.T) {
 		{"unknown registry", authz.ModeEnforce, AccessRequest{Token: "editor", Namespace: "e00nope", Action: ActionPull}, errs.KindNotFound},
 		{"no namespace", authz.ModeEnforce, AccessRequest{Token: "editor", Action: ActionPull}, errs.KindNotFound},
 		{"no action", authz.ModeEnforce, AccessRequest{Token: "editor", Namespace: ns}, errs.KindBadRequest},
+		{"node of a viewer SA pulls", authz.ModeEnforce, AccessRequest{Token: "nmock-node.puller", Namespace: ns, Action: ActionPull}, errs.KindUnknown},
+		{"node of a viewer SA pushes", authz.ModeEnforce, AccessRequest{Token: "nmock-node.puller", Namespace: ns, Action: ActionPush}, errs.KindPermissionDenied},
+		{"node of an SA without roles", authz.ModeEnforce, AccessRequest{Token: "nmock-node.norole", Namespace: ns, Action: ActionPull}, errs.KindPermissionDenied},
+		{"unknown node credential", authz.ModeEnforce, AccessRequest{Token: "nmock-node.forged", Namespace: ns, Action: ActionPull}, errs.KindUnauthenticated},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			svc, err := NewAccessService(tokens, authorizer, e.regs, tt.mode, slog.New(slog.DiscardHandler))
+			svc, err := NewAccessService(tokens, nodes, authorizer, e.regs, tt.mode, slog.New(slog.DiscardHandler))
 			if err != nil {
 				t.Fatalf("NewAccessService: %v", err)
 			}

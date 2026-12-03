@@ -94,6 +94,20 @@ func (m *Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps m
 	if err := peer.Provide[peer.MK8sClusters](deps.Peers, peer.MK8sClustersKey, svc); err != nil {
 		return fmt.Errorf("mk8s: %w", err)
 	}
+	// Nodes pull from Container Registry as their group's service account.
+	if err := peer.Provide[peer.NodeCredentials](deps.Peers, peer.NodeCredentialsKey, svc); err != nil {
+		return fmt.Errorf("mk8s: %w", err)
+	}
+	// Applications install their Helm charts into clusters.
+	if err := peer.Provide[peer.K8sReleaseInstaller](deps.Peers, peer.K8sReleaseInstallerKey, svc); err != nil {
+		return fmt.Errorf("mk8s: %w", err)
+	}
+	// API servers post their audit events (spec.control_plane.audit_logs).
+	if tokens, ok := backend.(auditTokens); ok && deps.HTTP != nil {
+		hook := api.NewAuditWebhook(auditClusters{svc: svc, tokens: tokens},
+			func() (peer.Logs, bool) { return peer.Lookup(deps.Peers, peer.LogsKey) }, deps.Clock, deps.Log)
+		deps.HTTP.HandleHTTP("POST "+api.AuditWebhookPath, hook)
+	}
 	mk8spb.RegisterClusterServiceServer(reg, api.NewClusterHandler(svc))
 	mk8spb.RegisterNodeGroupServiceServer(reg, api.NewNodeGroupHandler(svc))
 	// The deprecated v1alpha1 services are a second view of the same resources.

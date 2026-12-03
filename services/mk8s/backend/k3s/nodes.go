@@ -46,9 +46,16 @@ func (b *Backend) EnsureNodes(ctx context.Context, g domain.BackendNodeGroup) ([
 	if err != nil {
 		return nil, fmt.Errorf("list agents of %s: %w", g.NodeGroupID, err)
 	}
+	g.Labels = withNodeGroupLabel(g.Labels, g.NodeGroupID)
 	want := map[string]agentSpec{}
 	for _, n := range g.Nodes {
-		want[n.Name] = agentSpec{Image: image, Labels: g.Labels, Taints: g.Taints, GPUs: n.GPUs, MaxPods: g.MaxPods}
+		regs, err := b.registries.forNode(n.RegistryCredential)
+		if err != nil {
+			return nil, err
+		}
+		want[n.Name] = agentSpec{
+			Image: image, Labels: g.Labels, Taints: g.Taints, GPUs: n.GPUs, MaxPods: g.MaxPods, Registries: string(regs),
+		}
 	}
 	have, stale, unwanted := classifyAgents(existing, want)
 	if len(g.Nodes) == 0 {
@@ -165,6 +172,8 @@ func (b *Backend) startAgent(ctx context.Context, g domain.BackendNodeGroup, n d
 		"agent",
 		"--server=https://" + serverAlias(g.ClusterID) + ":6443",
 		"--node-name=" + n.Name,
+		// The Node's spec.providerID names its compute instance.
+		"--kubelet-arg=provider-id=" + providerID(n.InstanceID),
 	}
 	for _, k := range slices.Sorted(maps.Keys(spec.Labels)) {
 		if kubeletLabel(k) {
@@ -196,6 +205,9 @@ func (b *Backend) startAgent(ctx context.Context, g domain.BackendNodeGroup, n d
 		Files: []dockerhost.File{{
 			Path: nodePasswordPath, Mode: 0o600, Content: []byte(nodePassword(b.secret, g.ClusterID, n.Name)),
 		}},
+	}
+	if spec.Registries != "" {
+		c.Files = append(c.Files, dockerhost.File{Path: registriesPath, Mode: 0o600, Content: []byte(spec.Registries)})
 	}
 	id, err := b.docker.CreateContainer(ctx, c)
 	if err != nil {

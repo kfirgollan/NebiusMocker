@@ -1,10 +1,11 @@
 // Package domain holds the Nebius Applications business logic: Marketplace
 // K8s releases (nebius.applications.v1alpha1.K8sReleaseService).
 //
-// A release is inventory only: the mock validates the request, stores the
-// release and walks its status.state, but installs nothing into the
-// Kubernetes cluster it names. The package is transport-free and depends only
-// on the ports declared in this file.
+// The mock validates a release request, stores the release and walks its
+// status.state. Products that have charts (product catalog in products.go)
+// are installed into the cluster's Kubernetes through the Installer port;
+// the others are inventory only. The package is transport-free and depends
+// only on the ports declared in this file.
 package domain
 
 import (
@@ -13,6 +14,7 @@ import (
 	applicationsv1alpha1pb "github.com/nebius/gosdk/proto/nebius/applications/v1alpha1"
 
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
+	"github.com/kfirgollan/NebiusMocker/pkg/peer"
 )
 
 // Resource type prefixes (NID types) owned by Applications, and the kinds it
@@ -81,4 +83,14 @@ type Operations interface {
 // IDGenerator creates NIDs (satisfied by pkg/nid generators).
 type IDGenerator interface {
 	New(typ string) (string, error)
+}
+
+// Installer installs and removes Helm releases in a cluster (satisfied by an
+// adapter over the mk8s module's peer.K8sReleaseInstaller capability).
+type Installer interface {
+	// Install installs r's charts; Installed=false means the cluster's
+	// backend runs no Kubernetes. Errors are pkg/errs kinds.
+	Install(ctx context.Context, r peer.K8sRelease) (peer.K8sReleaseResult, error)
+	// Uninstall removes what Install put into the cluster.
+	Uninstall(ctx context.Context, clusterID, releaseID string) error
 }

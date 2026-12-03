@@ -23,7 +23,7 @@ func TestFirstApplicationRecordsAnnotations(t *testing.T) {
 	h.ensureNodes(t, groupWith(map[string]string{"team": "ml", "node-role.kubernetes.io/gpu": ""},
 		domain.NodeTaint{Key: "dedicated", Value: "gpu", Effect: "NoSchedule"}))
 	n := h.kube.n1()
-	if got, want := n.Annotations[annotationLabels], `["node-role.kubernetes.io/gpu","team"]`; got != want {
+	if got, want := n.Annotations[annotationLabels], `["nebius.com/node-group-id","node-role.kubernetes.io/gpu","team"]`; got != want {
 		t.Errorf("annotation %s = %s, want %s", annotationLabels, got, want)
 	}
 	if got, want := n.Annotations[annotationTaints], `[{"key":"dedicated","value":"gpu","effect":"NoSchedule"}]`; got != want {
@@ -54,11 +54,13 @@ func TestLabelsChangeInPlace(t *testing.T) {
 		t.Fatalf("a label change recreated the agent")
 	}
 	n := h.kube.n1()
-	want := map[string]string{"kubernetes.io/hostname": "n1", "team": "other", "new": "x", "node-role.kubernetes.io/gpu": "1"}
+	want := map[string]string{
+		"kubernetes.io/hostname": "n1", "team": "other", "new": "x", "node-role.kubernetes.io/gpu": "1", LabelNodeGroupID: testGroup,
+	}
 	if diff := cmp.Diff(want, n.Labels); diff != "" {
 		t.Errorf("node labels mismatch (-want +got):\n%s", diff)
 	}
-	if got, want := n.Annotations[annotationLabels], `["new","node-role.kubernetes.io/gpu","team"]`; got != want {
+	if got, want := n.Annotations[annotationLabels], `["nebius.com/node-group-id","new","node-role.kubernetes.io/gpu","team"]`; got != want {
 		t.Errorf("annotation %s = %s, want %s", annotationLabels, got, want)
 	}
 	if h.docker.eventIndex("cordon:n1") >= 0 {

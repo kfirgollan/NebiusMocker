@@ -36,9 +36,6 @@ func violations(v []errs.Violation) error {
 // honor.
 func checkClusterSupported(cp *mk8spb.ControlPlaneSpec) error {
 	var v []errs.Violation
-	if cp.GetAuditLogs() != nil {
-		v = append(v, notImplemented("spec.control_plane.audit_logs", "pushing Kubernetes audit logs"))
-	}
 	if cp.GetKarpenter() != nil {
 		v = append(v, notImplemented("spec.control_plane.karpenter", "installing Karpenter"))
 	}

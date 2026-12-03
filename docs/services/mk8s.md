@@ -24,9 +24,12 @@
 | Rolling node replacement in batches that honour `strategy` (`max_surge`, `max_unavailable`), progress in `status` | ✅ |
 | `template.max_pods` (8–256, default 110): stored and echoed, a change rolls the nodes out; the k3s backend runs each kubelet with it | ✅ e2e: `test/terraform/mk8s`, `make e2e-mk8s` |
 | Quotas: `mk8s.cluster.count` on cluster Create; node group Create and scale-up are checked against the compute quotas of the nodes they add (instances, vCPUs or GPUs, boot disks), synchronously; each node is then charged by compute ([quotas.md](quotas.md)) | ✅ contract: `test/contract/quotas_compute_test.go` |
-| Audit logs, Karpenter, OIDC, NVLink, reservations, local disks, spot, auto-repair conditions, container runtime | Not yet (see [Not yet](#not-yet)) |
+| `spec.control_plane.audit_logs`: the API server's audit events of writes, in the project's Logging bucket `sp_mk8s_audit_logs` (k3s backend; needs the `logging` module) | ✅ e2e: `TestK3sControlPlane` (`make e2e-mk8s`), [audit logs](#audit-logs) |
+| `public_endpoint.allowed_cidrs` filters the public endpoint (not the private one) on the k3s backend | ✅ e2e: `TestK3sControlPlane`, [public endpoint](#public-endpoint-allowed_cidrs) |
+| `type: LoadBalancer` Services get a VPC allocation assigned to a load balancer (public, or internal with `nebius.com/load-balancer-type: internal`), released with the Service | ✅ e2e: `TestK3sControlPlane`, [load balancers](#loadbalancer-services) |
+| Karpenter, OIDC, NVLink, reservations, local disks, spot, auto-repair conditions, container runtime | Not yet (see [Not yet](#not-yet)) |
 
-Verified against: nebius/api@4522189, terraform-provider-nebius v0.6.91, gosdk v0.2.100, nebius CLI 0.12.312.
+Verified against: nebius/api@21a4efd, terraform-provider-nebius v0.6.94 (tests pin 0.6.91), gosdk v0.2.100, nebius CLI 0.12.312.
 
 Covered by unit tests (`services/mk8s/{domain,dal,api,backend/mock}`, `services/compute/domain/nodes_test.go`), gosdk
 contract tests (`test/contract/mk8s_*`), the Terraform e2e suite
@@ -171,7 +174,9 @@ preflight is a patch with the request's reset mask, like the Update it previews.
 A field the mock cannot honor is `INVALID_ARGUMENT`, "… is not implemented in NebiusMocker yet", naming the path, on
 Create, Update and PreflightCheck. Nothing is silently ignored:
 
-- Cluster: `spec.control_plane.audit_logs`, `spec.control_plane.karpenter`, `spec.control_plane.authentication.oidc`.
+- Cluster: `spec.control_plane.karpenter`, `spec.control_plane.authentication.oidc`. `spec.control_plane.audit_logs` is
+  accepted; without the `logging` module (`NEBIUS_MOCKER_SERVICES`) it is `INVALID_ARGUMENT` naming the field, and with
+  the `mock` backend there is no API server to audit (the setting is stored and echoed).
 - Node group, under `spec.template.`: `nvlink`, `reservation_policy` (anything but `AUTO` with no reservation IDs),
   `local_disks`, `spot_pricing_policy`, `follows_spot_price`, `container_runtime.soci_pull_mode`,
   `gpu_settings.dra`; and `spec.auto_repair.conditions`.
@@ -198,13 +203,15 @@ write (`test/contract/mk8s_authz_test.go`).
 ### Not yet
 
 - Quota pre-checks for surge nodes of a rolling update (each surge node is still charged by compute when created).
-- Audit logs, Karpenter and OIDC authentication; NVLink, capacity reservations, local disks, spot pricing, SOCI pull mode
+- Karpenter and OIDC authentication; NVLink, capacity reservations, local disks, spot pricing, SOCI pull mode
   and DRA (all rejected, see above).
 - Auto-repair: the setting is stored, but nodes never fail in the mock, so nothing is repaired (like compute's
   `recovery_policy`); `auto_repair.conditions` is rejected.
 - Real node images and GPU drivers: nodes are management-plane compute instances (no VM boots), and Kubernetes nodes
   exist only with a Kubernetes backend.
-- k3s backend: `public_endpoint.allowed_cidrs` is rejected and `etcd_cluster_size` 3 runs one server.
+- k3s backend: `etcd_cluster_size` 3 runs one server. LoadBalancer Services get addresses but no traffic is routed to
+  them (use the NodePort). `allowed_cidrs` sees the Docker gateway, not the real client
+  ([why](#public-endpoint-allowed_cidrs)).
 
 ## Terraform
 
@@ -242,7 +249,7 @@ commands (see [applications.md](applications.md)).
 |---|---|---|
 | `NEBIUS_MOCKER_MK8S_BACKEND` | `mock` | `mock` \| `k3s` (needs Docker; fails at startup, naming the setting, without it) |
 | `NEBIUS_MOCKER_MK8S_ROLLOUT_STEP` | `0` | Pause between the batches of a node group rollout, on the mocker's clock |
-| `NEBIUS_MOCKER_MK8S_K3S_*` | | k3s backend: Docker host, images per version, endpoint host, webhook URL, capacity estimates and limits, start timeout ([configuration](../architecture/11-configuration.md#managed-kubernetes-k3s-backend)) |
+| `NEBIUS_MOCKER_MK8S_K3S_*` | | k3s backend: Docker host, images per version, endpoint host, webhook URL, registry mirrors (`_REGISTRIES`) and Container Registry front URL (`_REGISTRY_URL`), capacity estimates and limits, start timeout ([configuration](../architecture/11-configuration.md#managed-kubernetes-k3s-backend)) |
 | `NEBIUS_MOCKER_MK8S_VERSIONS` | `1.34,1.35,1.36` | Control-plane version catalog, `<major>.<minor>`, comma-separated; the newest is the default for new clusters |
 
 ## k3s backend: real Kubernetes
@@ -257,16 +264,22 @@ the Docker Engine API (`pkg/dockerhost`, no `k3d` binary):
 | Cluster | `rancher/k3s:<tag>` server container `nebius-mocker-<cluster id>-server` (+ network and data volume of the same name) | API server, no kubelet (`--disable-agent`: like Nebius, the control plane is not a node) |
 | Node group node | `k3s agent` container `nebius-mocker-<cluster id>-<node name>` | Node named after the node's compute instance, with the group's labels and taints |
 
+- **Node identity.** Every Node carries the labels `mk8s.nebius.ai/cluster-id`, `mk8s.nebius.ai/node-group-id`,
+  `mk8s.nebius.ai/node-group-name` (the service's own) and `nebius.com/node-group-id=<node group ID>` (the key Nebius'
+  public deployments, nebius/soperator and nebius-solutions-library, select mk8s nodes with), plus the template's
+  labels. `spec.providerID` is `nebius://<compute instance ID>` *(mock: Nebius does not document its providerID
+  format)*, set with the kubelet's `--provider-id`; k3s's embedded cloud controller keeps it (verified with k3s 1.36:
+  the node is Ready and untainted).
+
 - **Version.** `control_plane.version` picks the image (`NEBIUS_MOCKER_MK8S_K3S_IMAGES`, defaults for 1.33–1.37).
   `status.control_plane.version` reports the running Kubernetes patch. An upgrade replaces the server container on the
   same data volume and port; node group version changes recreate the agents.
-- **Endpoint and CA.** The API port is published on `NEBIUS_MOCKER_MK8S_K3S_BIND_IP` (`127.0.0.1`).
-  `public_endpoint` and `private_endpoint` are both `https://<ENDPOINT_HOST>:<port>` (one network: the private endpoint
-  is the same local address). `cluster_ca_certificate` is the k3s server CA, and the server certificate covers
-  `ENDPOINT_HOST`, so the kubeconfig `nebius mk8s cluster get-credentials` writes works as is.
+- **Endpoint and CA.** Two API ports are published on `NEBIUS_MOCKER_MK8S_K3S_BIND_IP` (`127.0.0.1`):
+  `private_endpoint` is `https://<ENDPOINT_HOST>:<port>`, and `public_endpoint` `https://<ENDPOINT_HOST>:<other port>`,
+  the one `allowed_cidrs` applies to. `cluster_ca_certificate` is the k3s server CA, and the server certificate covers
+  `ENDPOINT_HOST`, so the kubeconfig `nebius mk8s cluster get-credentials --external|--internal` writes works as is.
 - **Service CIDR.** `kube_network.service_cidrs[0]` becomes `--service-cidr` (`/N` is carved from `10.43.0.0`).
-- **Not applied:** `public_endpoint.allowed_cidrs` is rejected (`InvalidArgument`): every client of a local API server
-  comes through the Docker host. `etcd_cluster_size` 3 runs one k3s server (embedded datastore): control-plane HA is
+- **Not applied:** `etcd_cluster_size` 3 runs one k3s server (embedded datastore): control-plane HA is
   not emulated (it is not observable through the Kubernetes API; `status` still reports the size).
 - **Approximated:** a Node's `cpu` and `memory` capacity are the Docker host's (the kubelet reads the host), not the
   preset's; the authoritative preset is the node's compute instance and the node group spec. `nvidia.com/gpu` is the
@@ -288,6 +301,109 @@ the Docker Engine API (`pkg/dockerhost`, no `k3d` binary):
   limit above 254 pods is bounded by the node's pod IPs.
 - **Nodes are node-group nodes only:** the server runs with `--disable-agent`, so `kubectl get nodes` lists exactly the
   node groups' compute instances, by name, and DaemonSets count only them.
+
+### Images: registry mirrors and Container Registry
+
+- **Your registries (`NEBIUS_MOCKER_MK8S_K3S_REGISTRIES`).** The path of a k3s
+  [`registries.yaml`](https://docs.k3s.io/installation/private-registry) (`mirrors`, `configs` with `auth` and `tls`).
+  The mocker reads it at startup (an unreadable file, invalid YAML or an unknown field fails startup, naming the
+  setting) and gives it to every server and agent at `/etc/rancher/k3s/registries.yaml`, so nodes pull through your
+  mirrors, for example a local `registry:2`, or a pull-through cache of Docker Hub. Hosts in it are seen from inside
+  the k3s containers: the Docker host is `host.docker.internal`. Files it names (`ca_file`, `cert_file`) must exist
+  inside the k3s containers. Tested by `TestK3sRegistryMirrors` (`make e2e-mk8s`): an image pushed to a local
+  `registry:2` on `127.0.0.1:<port>` and mirrored to `http://host.docker.internal:<port>` runs on a node, with the
+  digest the registry reports.
+- **Container Registry, no imagePullSecrets.** As Nebius documents
+  ([images from Container Registry](https://docs.nebius.com/kubernetes/workloads/images-container-registry)), pods on
+  a node group with a service account (`template.service_account_id`) pull `cr.<region>.nebius.cloud/<registry ID
+  without "registry-">/<image>:<tag>` with no imagePullSecrets, as that service account; it needs at least the viewer
+  role (pull is `registry.artifacts.get`). When the registry's docker front runs (`NEBIUS_MOCKER_REGISTRY_BACKEND=harbor`,
+  [registry](registry.md#node-pulls)), every agent's `registries.yaml` mirrors the registry host
+  (`NEBIUS_MOCKER_REGISTRY_FQDN`, default `127.0.0.1:<listen port>`) to the front at
+  `NEBIUS_MOCKER_MK8S_K3S_REGISTRY_URL` (default `http(s)://host.docker.internal:<registry listen port>`, https when
+  the edge serves TLS) with user `iam` and the node's own credential: `nmock-node.<node group ID>.<instance ID>.<HMAC>`
+  *(mock)*, signed with a per-process secret, which the front resolves to the group's current service account. An
+  https front is not verified on this internal hop (the certificate is issued for the registry FQDN, not for
+  `host.docker.internal`), as the TokenReview webhook. A group without a service account, or one whose account has no
+  role, cannot pull (`ErrImagePull`). A `registries.yaml` entry of your own for the registry host or the front's
+  `host:port` fails startup. A changed node credential or `registries.yaml` recreates the agent (a new mocker process
+  does anyway). Tested by `TestNodesPullAsServiceAccount` (`make e2e-registry`).
+
+### Public endpoint: allowed_cidrs
+
+Nebius restricts the public endpoint to `public_endpoint.allowed_cidrs` with security groups on the control plane; an
+empty list means no restriction, and "the access restriction doesn't affect the private endpoint and internal
+traffic" ([docs](https://docs.nebius.com/kubernetes/networking/limit-access-to-public-endpoint)). The CIDRs are
+validated by the proto (IPv4, host bits zero, at most 100). The k3s backend publishes the public endpoint as its own
+port and, inside the server container, redirects it to the API server and filters its clients with iptables: a client
+outside every CIDR gets its connection reset. The rules are reapplied on every reconcile, so an update takes effect at
+once, without restarting the server. The private endpoint and the nodes are never filtered.
+
+*Approximated:* the filter sees the address Docker presents, which for every client of a published port is the Docker
+network's gateway (a private address, for example `172.17.0.1` or `192.168.65.1`), whatever machine the client runs on.
+So `allowed_cidrs` either opens the public endpoint to every client of the Docker host (a list containing the gateway,
+e.g. `10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16` or `0.0.0.0/0`) or closes it (any other list); it cannot tell two
+clients apart. `TestK3sControlPlane` checks both and that the private endpoint stays open.
+
+### Audit logs
+
+`spec.control_plane.audit_logs = {}` (Terraform), or `nebius mk8s cluster update --id <id> --control-plane-audit-logs`,
+pushes the cluster's Kubernetes audit logs to Logging, as the proto says ("pushing k8s audit logs into service logs").
+Nebius documents them as "metadata about operations that modify a cluster", in the bucket *Managed Kubernetes audit
+logs*, `sp_mk8s_audit_logs` ([docs](https://docs.nebius.com/kubernetes/logs)), read with the Loki API at
+`https://read.logging.api.nebius.cloud/projects/<project ID>` ([logging](logging.md)).
+
+On the k3s backend the API server runs with an audit policy and the audit webhook backend, which posts event batches
+to the mocker (`POST /mk8s/v1/clusters/<id>/audit` on the edge, authenticated by a per-cluster token). Each event is
+one log line in the cluster's project, bucket `sp_mk8s_audit_logs`:
+
+- the line is the `audit.k8s.io/v1` Event as compact JSON, its time the event's `stageTimestamp`;
+- label `cluster_id=<cluster ID>` *(mock: the real labels are not documented)*;
+- policy *(mock: not documented)*: `Metadata` level for `create`, `update`, `patch`, `delete` and `deletecollection`,
+  nothing for reads; the `RequestReceived` stage is omitted.
+
+```bash
+logcli query '{__bucket__="sp_mk8s_audit_logs", cluster_id="<cluster ID>"}' --since=1h
+```
+
+Turning audit logs on or off recreates the server container (same data volume and ports). Audit logs need the
+`logging` module; the cluster's events are dropped once its audit logs are off or the cluster is being deleted.
+`TestK3sControlPlane` creates a Deployment with kubectl and finds its `create` event by `nebius:editor` with logcli.
+
+### LoadBalancer Services
+
+A `type: LoadBalancer` Service gets an address the way Nebius documents it
+([load balancers](https://docs.nebius.com/kubernetes/clusters/load-balancer)): a public IP by default, an address of
+the cluster's control-plane subnet with `nebius.com/load-balancer-type: internal`, an existing allocation with
+`nebius.com/load-balancer-allocation-id` (its type must match, and an internal one must belong to the subnet), or a
+pool with `nebius.com/load-balancer-pool-id`. The k3s backend runs without k3s's own `servicelb` and a controller in
+the mocker gives each such Service:
+
+- a load balancer ID (`vpcloadbalancer-…`), recorded in the annotation `nebius-mocker/load-balancer-id` *(mock: the
+  real controller's bookkeeping is not documented)*;
+- a VPC allocation in the cluster's project whose `status.assignment` is `load_balancer { id }`, as `AllocationService`
+  shows it, created for the Service when none is named, so `nebius vpc allocation list` shows it;
+- the allocation's address in `status.loadBalancer.ingress[0].ip`, and the finalizer
+  `service.kubernetes.io/load-balancer-cleanup`.
+
+Deleting the Service (or its cluster) releases the address: an allocation created for it is deleted, a named one is
+unassigned and kept. A bad annotation or `externalTrafficPolicy: Local` (unsupported, as Nebius documents) leaves the Service pending with
+a `Warning` event (`SyncLoadBalancerFailed`, `UnsupportedLoadBalancer`); without the `vpc` module every LoadBalancer
+Service stays pending and the mocker logs why.
+*Not routed:* nothing answers on the address; reach the Service through its NodePort on a node.
+
+### Open questions: what Nebius documents and what the mock chose
+
+| Question | Answer |
+|---|---|
+| ClusterRoles bound to `nebius:viewer`/`editor`/`admin` | The groups are documented; their bindings are not. *(mock)* `view`, `edit`, `cluster-admin` (+ node read) |
+| Groups and username of a service account token | Not documented. *(mock)* the same groups by IAM role, username the principal ID |
+| Token type `get-token` prints | Not documented. *(mock)* the profile's IAM access token |
+| Product slug of Ray | `nebius/ray-cluster`, used by nebius-solutions-library's `modules/kuberay` ([applications](applications.md)) |
+| LoadBalancer allocations and assignment | Documented: public by default, the `nebius.com/load-balancer-*` annotations, listener in the control-plane subnet; the proto's `LoadBalancerAssignment`. *(mock)* the ID annotation and no routing |
+| `spec.providerID` and node labels | providerID not documented: *(mock)* `nebius://<instance ID>`. `nebius.com/node-group-id` is the label nebius/soperator and nebius-solutions-library select on |
+| Container Registry pulls as the node group's service account | Documented (no imagePullSecrets, viewer at least); see [above](#images-registry-mirrors-and-container-registry) |
+| Audit log labels and policy | Bucket `sp_mk8s_audit_logs` documented; labels and policy not: *(mock)* above |
 
 ### Authentication: Nebius IAM tokens, documented groups
 

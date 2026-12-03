@@ -13,6 +13,7 @@
 | Docker data plane: `docker push/pull` with Nebius IAM tokens, images stored in Harbor, mocker run as a container (the documented setup, also on Docker Desktop) | ✅ e2e: `make e2e-registry` |
 | Short-lived token login: `nebius iam get-access-token \| docker login <fqdn> --username iam --password-stdin` | ✅ e2e: `TestStaticTokenLogin` |
 | Credential helper: `nebius registry configure-helper`, then push/pull with no login, on `cr.<region>.nebius.cloud` | ✅ e2e: `TestCredentialHelper` ([setup](#credential-helper)) |
+| Managed Kubernetes nodes pull as their node group's service account, no imagePullSecrets (k3s backend) | ✅ e2e: `TestNodesPullAsServiceAccount` ([node pulls](#node-pulls)) |
 | TLS on the gRPC edge and the docker endpoint (`NEBIUS_MOCKER_TLS_CERT_FILE` / `_KEY_FILE`) | ✅ |
 | `nebius.iam.v1.ProfileService.Get` (the CLI calls it before printing a token; served by the IAM module) | ✅ |
 | Authorization of RPCs and of docker pull/push under `NEBIUS_MOCKER_AUTHZ` | ✅ |
@@ -155,6 +156,25 @@ tools are not modified; only the machine is configured:
 On a macOS host the same setup means trusting the CA in the Keychain (Docker Desktop imports Keychain CAs) and
 mapping the names in `/etc/hosts`. Those are system-wide changes, so the suite does not make them on the developer's
 machine.
+
+#### Node pulls
+
+Nebius documents that pods on a Managed Kubernetes node group with a service account
+(`spec.template.service_account_id`, at least the viewer role) pull Container Registry images "without additional
+authentication" ([docs](https://docs.nebius.com/kubernetes/workloads/images-container-registry)). With the mk8s `k3s`
+backend each node's container runtime is configured to pull the registry host (`NEBIUS_MOCKER_REGISTRY_FQDN`) through
+this front, with user `iam` and a node credential the mk8s module issues per node (`nmock-node.…`, *mock*). The front
+asks the mk8s module (through `pkg/peer`, `NodeCredentials`) which service account the credential stands for, the node
+group's current one, and then authorizes that account exactly like a docker login (pull = `registry.artifacts.get`).
+A forged credential, a group without a service account, or Managed Kubernetes not enabled → `401`; an account without
+a role → `403`. Configuration (`NEBIUS_MOCKER_MK8S_K3S_REGISTRY_URL`, where the nodes reach this front) is in
+[mk8s](mk8s.md#images-registry-mirrors-and-container-registry).
+
+`TestNodesPullAsServiceAccount` (`make e2e-registry`) runs the mocker image with the Harbor and k3s backends (Docker
+socket mounted), pushes an image with the credential helper, creates with the Go SDK a service account in the
+`viewers` group, a cluster and two node groups (A with that account, B with an account that has no role), and runs
+pods of the image with no imagePullSecrets through host kubectl: on A it runs with the pushed digest, on B the pull is
+denied (`ErrImagePull`/`ImagePullBackOff`).
 
 ### Harbor
 

@@ -336,3 +336,38 @@ func (k *restKube) DeletePod(ctx context.Context, namespace, name string) error 
 	}
 	return err
 }
+
+// GetObject reads the JSON object (or list) at an API path; a missing one is
+// errKubeNotFound.
+func (k *restKube) GetObject(ctx context.Context, path string) (map[string]any, error) {
+	var out map[string]any
+	if err := k.do(ctx, http.MethodGet, path, "", nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ApplyObject creates or updates the object at path with server-side apply,
+// owning every field it sets (a create-or-update that needs no read first).
+func (k *restKube) ApplyObject(ctx context.Context, path string, obj map[string]any) error {
+	q := url.Values{"fieldManager": {"nebius-mocker"}, "force": {"true"}}
+	return k.do(ctx, http.MethodPatch, path+"?"+q.Encode(), "application/apply-patch+yaml", obj, nil)
+}
+
+// DeleteObject deletes the object at path; a missing one is not an error.
+func (k *restKube) DeleteObject(ctx context.Context, path string) error {
+	err := k.do(ctx, http.MethodDelete, path, "", nil, nil)
+	if errors.Is(err, errKubeNotFound) {
+		return nil
+	}
+	return err
+}
+
+// GetText reads a plain-text subresource such as a pod's log.
+func (k *restKube) GetText(ctx context.Context, path string) (string, error) {
+	var s string
+	if err := k.do(ctx, http.MethodGet, path, "", nil, &s); err != nil {
+		return "", err
+	}
+	return s, nil
+}

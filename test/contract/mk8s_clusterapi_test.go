@@ -132,7 +132,6 @@ func TestMK8sClusterCreateErrors(t *testing.T) {
 		{"unknown version", &mk8spb.ControlPlaneSpec{Version: "1.20"}, codes.InvalidArgument, "spec.control_plane.version"},
 		{"missing subnet", &mk8spb.ControlPlaneSpec{SubnetId: "vpcsubnet-e00missing000000000"}, codes.NotFound, "vpcsubnet-e00missing000000000"},
 		{"karpenter", &mk8spb.ControlPlaneSpec{Karpenter: &mk8spb.Karpenter{}}, codes.InvalidArgument, "spec.control_plane.karpenter"},
-		{"audit logs", &mk8spb.ControlPlaneSpec{AuditLogs: &mk8spb.AuditLogsSpec{}}, codes.InvalidArgument, "spec.control_plane.audit_logs"},
 	}
 	for _, tt := range tests {
 		_, err := e.clusters.Create(ctx, e.clusterReq("c-"+strings.ReplaceAll(tt.name, " ", "-"), tt.cp))

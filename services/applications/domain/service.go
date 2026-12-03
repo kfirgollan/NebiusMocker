@@ -20,6 +20,7 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/clock"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
+	"github.com/kfirgollan/NebiusMocker/pkg/peer"
 	"github.com/kfirgollan/NebiusMocker/pkg/reqctx"
 )
 
@@ -35,6 +36,9 @@ type Config struct {
 	ProjectID string
 	// Products is the Marketplace product catalog (product slugs).
 	Products []string
+	// Detached runs operation Work on its own goroutine: installing charts
+	// blocks for minutes (set with a backend that runs Kubernetes).
+	Detached bool
 }
 
 // Deps are the dependencies of a Service. All are required.
@@ -46,6 +50,9 @@ type Deps struct {
 	IDs       IDGenerator
 	Clock     clock.Clock
 	Config    Config
+	// Installer installs the charts of products that have them; nil leaves
+	// every release inventory only.
+	Installer Installer
 }
 
 // Service implements the K8s release service. mu serializes every mutation,
@@ -59,6 +66,7 @@ type Service struct {
 	ids       IDGenerator
 	clk       clock.Clock
 	cfg       Config
+	installer Installer
 }
 
 // New wires the Applications domain.
@@ -68,7 +76,7 @@ func New(d Deps) (*Service, error) {
 	}
 	return &Service{
 		releases: d.Releases, clusters: d.Clusters, hierarchy: d.Hierarchy,
-		ops: d.Ops, ids: d.IDs, clk: d.Clock, cfg: d.Config,
+		ops: d.Ops, ids: d.IDs, clk: d.Clock, cfg: d.Config, installer: d.Installer,
 	}, nil
 }
 
@@ -150,7 +158,8 @@ func (s *Service) Create(ctx context.Context, cmd CreateCmd) (*operations.Operat
 			defer s.mu.Unlock()
 			return s.create(ctx, id, cmd)
 		},
-		Work: s.settle(id),
+		Work:     s.settle(id),
+		Detached: s.cfg.Detached,
 	})
 }
 
@@ -185,22 +194,75 @@ func (s *Service) create(ctx context.Context, id string, cmd CreateCmd) error {
 	})
 }
 
-// settle is the Work of Create and Update: the release finishes
-// "installing" and is DEPLOYED. Nothing is installed anywhere.
+// settle is the Work of Create and Update: it installs the product's charts
+// through the Installer and moves the release to DEPLOYED, or to FAILED with
+// Helm's message in status.error_message (and fails the operation). A product
+// without charts, or an installer that runs no Kubernetes, leaves the
+// release inventory only: DEPLOYED, nothing installed.
 func (s *Service) settle(id string) func(context.Context) error {
 	return func(ctx context.Context) error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		r, err := s.releases.Get(ctx, id)
-		if errs.IsKind(err, errs.KindNotFound) {
-			return nil // deleted meanwhile
+		rel, install, err := s.installation(ctx, id)
+		if err != nil || !install {
+			return s.finish(ctx, id, applicationsv1alpha1pb.K8SReleaseStatus_DEPLOYED, "", err)
 		}
-		if err != nil {
-			return err
+		// Installing blocks for long, so it runs without s.mu.
+		res, err := s.installer.Install(ctx, rel)
+		switch {
+		case err != nil && ctx.Err() != nil:
+			return context.Cause(ctx) // interrupted: stays INSTALLING, like a restarted control plane
+		case err != nil:
+			res.Error = err.Error()
 		}
-		r.Status = &applicationsv1alpha1pb.K8SReleaseStatus{State: applicationsv1alpha1pb.K8SReleaseStatus_DEPLOYED}
-		return s.releases.Update(ctx, r)
+		if res.Error != "" {
+			return s.finish(ctx, id, applicationsv1alpha1pb.K8SReleaseStatus_FAILED, res.Error, nil)
+		}
+		return s.finish(ctx, id, applicationsv1alpha1pb.K8SReleaseStatus_DEPLOYED, "", nil)
 	}
+}
+
+// installation reads the release and, when its product has charts and an
+// installer exists, returns what to install and moves it to INSTALLING.
+// A release deleted meanwhile yields errs.NotFound.
+func (s *Service) installation(ctx context.Context, id string) (peer.K8sRelease, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.releases.Get(ctx, id)
+	if err != nil {
+		return peer.K8sRelease{}, false, err
+	}
+	sp := r.GetSpec()
+	rel, ok, err := buildRelease(id, sp.GetClusterId(), sp.GetNamespace(), sp.GetApplicationName(), sp.GetProductSlug(), sp.GetValues(), sp.GetSet())
+	if err != nil || !ok || s.installer == nil {
+		return peer.K8sRelease{}, false, err
+	}
+	r.Status = &applicationsv1alpha1pb.K8SReleaseStatus{State: applicationsv1alpha1pb.K8SReleaseStatus_INSTALLING}
+	return rel, true, s.releases.Update(ctx, r)
+}
+
+// finish records the outcome of an install. An Installed=false result, a
+// release deleted meanwhile and a nil failure all end here; a failure also
+// fails the operation.
+func (s *Service) finish(ctx context.Context, id string, state applicationsv1alpha1pb.K8SReleaseStatus_State, failure string, prior error) error {
+	if prior != nil && !errs.IsKind(prior, errs.KindNotFound) {
+		return prior
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.releases.Get(ctx, id)
+	if errs.IsKind(err, errs.KindNotFound) {
+		return nil // deleted meanwhile
+	}
+	if err != nil {
+		return err
+	}
+	r.Status = &applicationsv1alpha1pb.K8SReleaseStatus{State: state, ErrorMessage: failure}
+	if err := s.releases.Update(ctx, r); err != nil {
+		return err
+	}
+	if failure != "" {
+		return errs.BadState(id, "install failed: "+failure)
+	}
+	return nil
 }
 
 // Update changes a release's name, labels, values and set. cluster_id,
@@ -221,7 +283,8 @@ func (s *Service) Update(ctx context.Context, cmd UpdateCmd) (*operations.Operat
 			defer s.mu.Unlock()
 			return s.update(ctx, cmd)
 		},
-		Work: s.settle(id),
+		Work:     s.settle(id),
+		Detached: s.cfg.Detached,
 	})
 }
 
@@ -259,8 +322,10 @@ func (s *Service) update(ctx context.Context, cmd UpdateCmd) error {
 	return s.releases.Update(ctx, stored)
 }
 
-// Delete removes a release.
+// Delete removes a release and uninstalls its charts from the cluster.
 func (s *Service) Delete(ctx context.Context, id string, request proto.Message) (*operations.Operation, error) {
+	var uninstall bool
+	var clusterID string
 	return s.ops.Submit(ctx, operations.Spec{
 		ResourceID:  id,
 		Description: "Delete K8s release",
@@ -269,13 +334,28 @@ func (s *Service) Delete(ctx context.Context, id string, request proto.Message) 
 		Prepare: func(ctx context.Context) error {
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			r, err := s.releases.Get(ctx, id)
+			if err != nil {
+				return err
+			}
+			clusterID = r.GetSpec().GetClusterId()
+			uninstall = s.installer != nil && len(productCharts[r.GetSpec().GetProductSlug()]) > 0
 			return s.releases.Delete(ctx, id)
 		},
+		Work: func(ctx context.Context) error {
+			if !uninstall {
+				return nil
+			}
+			return s.installer.Uninstall(ctx, clusterID, id)
+		},
+		Detached: s.cfg.Detached,
 	})
 }
 
 // DeleteClusterReleases deletes every release of the cluster
-// (peer.ClusterReleases; called when the mk8s cluster is deleted).
+// (peer.ClusterReleases; called when the mk8s cluster is deleted). Nothing is
+// uninstalled: the charts go with the cluster, whose Kubernetes may already
+// be gone.
 func (s *Service) DeleteClusterReleases(ctx context.Context, clusterID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -340,6 +420,14 @@ func (s *Service) validateSpec(spec *applicationsv1alpha1pb.K8SReleaseSpec) erro
 	}
 	if err := checkLabel("spec.application_name", spec.GetApplicationName()); err != nil {
 		return err
+	}
+	if len(productCharts[spec.GetProductSlug()]) > 0 {
+		if n := spec.GetApplicationName(); len(n) > maxChartAppName {
+			return errs.BadRequest(errs.Violation{Field: "spec.application_name", Message: fmt.Sprintf("must be at most %d characters for %s", maxChartAppName, spec.GetProductSlug())})
+		}
+		if spec.GetApplicationName() == rayCluster[0].Release {
+			return errs.BadRequest(errs.Violation{Field: "spec.application_name", Message: fmt.Sprintf("%q is the name of the KubeRay operator release", rayCluster[0].Release)})
+		}
 	}
 	return validateValues(spec.GetValues(), spec.GetSet())
 }

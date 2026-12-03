@@ -28,7 +28,6 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
-	"strconv"
 	"sync"
 	"time"
 
@@ -38,6 +37,7 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/config"
 	"github.com/kfirgollan/NebiusMocker/pkg/dockerhost"
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
+	"github.com/kfirgollan/NebiusMocker/pkg/peer"
 	"github.com/kfirgollan/NebiusMocker/services/mk8s/domain"
 )
 
@@ -62,6 +62,7 @@ type Docker interface {
 	ReadFile(ctx context.Context, id, path string) ([]byte, error)
 	MemoryUsage(ctx context.Context, id string) (int64, error)
 	Logs(ctx context.Context, id string, tail int) (string, error)
+	Exec(ctx context.Context, id string, e dockerhost.ExecSpec) (dockerhost.ExecResult, error)
 }
 
 // Options configure a Backend.
@@ -74,9 +75,17 @@ type Options struct {
 	// webhook is served, when Config.WebhookURL is empty.
 	EdgeListen string
 	EdgeTLS    bool
-	Docker     Docker
-	Clock      clock.Clock
-	Log        *slog.Logger
+	// Registry is the mocker's Container Registry front, which nodes pull
+	// cr.<region>.nebius.cloud images through (zero: none runs).
+	Registry RegistryFront
+	// LoadBalancers finds the VPC's load balancer addresses at call time
+	// (LoadBalancer Services); nil or not found: Services get no address.
+	LoadBalancers func() (peer.LoadBalancerAddresses, bool)
+	// IDs creates NIDs (vpcloadbalancer IDs of LoadBalancer Services).
+	IDs    func(kind string) (string, error)
+	Docker Docker
+	Clock  clock.Clock
+	Log    *slog.Logger
 	// newKube builds the Kubernetes client of a cluster (tests inject a fake).
 	newKube func(base string, kc adminKubeconfig) (kubeAPI, error)
 	// pollInterval is how often readiness is polled (default 1s).
@@ -96,6 +105,12 @@ type Backend struct {
 	poll       time.Duration
 	// secret derives join tokens and node passwords (names.go).
 	secret []byte
+	// registries renders the registries.yaml of servers and agents.
+	registries *registries
+	// lb serves LoadBalancer Services (lb.go); stopLB ends its loop.
+	lb     *lbController
+	stopLB context.CancelFunc
+	lbDone chan struct{}
 
 	mu       sync.Mutex
 	clusters map[string]*clusterState
@@ -110,7 +125,8 @@ type clusterState struct {
 	serverID string
 	endpoint domain.ClusterEndpoint
 	kube     kubeAPI
-	image    string
+	// key is what the server was started with (serverKey).
+	key string
 }
 
 // New checks that Docker answers, removes leftovers of an earlier mocker
@@ -133,6 +149,10 @@ func New(ctx context.Context, o Options) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
+	regs, err := loadRegistries(o)
+	if err != nil {
+		return nil, err
+	}
 	if err := o.Docker.Ping(ctx); err != nil {
 		return nil, fmt.Errorf("mk8s k3s backend (NEBIUS_MOCKER_MK8S_BACKEND=k3s) needs Docker, but %s does not answer "+
 			"(set NEBIUS_MOCKER_MK8S_K3S_DOCKER_HOST or DOCKER_HOST, or use NEBIUS_MOCKER_MK8S_BACKEND=mock): %w", o.Docker.Host(), err)
@@ -141,7 +161,7 @@ func New(ctx context.Context, o Options) (*Backend, error) {
 	_, _ = rand.Read(secret) // crypto/rand.Read never fails (Go 1.24+)
 	b := &Backend{
 		cfg: o.Config, versions: versions, webhookURL: hook, docker: o.Docker, clk: o.Clock, log: o.Log,
-		newKube: o.newKube, poll: o.pollInterval, secret: secret, clusters: map[string]*clusterState{},
+		newKube: o.newKube, poll: o.pollInterval, secret: secret, registries: regs, clusters: map[string]*clusterState{},
 		admission: make(chan struct{}, 1),
 	}
 	if b.newKube == nil {
@@ -153,6 +173,7 @@ func New(ctx context.Context, o Options) (*Backend, error) {
 	if err := b.reap(ctx); err != nil {
 		return nil, fmt.Errorf("mk8s k3s backend: remove leftovers: %w", err)
 	}
+	b.startLB(ctx, o)
 	return b, nil
 }
 
@@ -188,6 +209,8 @@ func (b *Backend) CheckVersion(version string) error {
 
 // Close implements domain.Backend: it removes every cluster's containers.
 func (b *Backend) Close(ctx context.Context) error {
+	b.stopLB()
+	<-b.lbDone
 	b.mu.Lock()
 	b.clusters = map[string]*clusterState{}
 	b.mu.Unlock()
@@ -266,14 +289,4 @@ func (b *Backend) adminHost() string {
 		return "127.0.0.1"
 	}
 	return b.cfg.BindIP
-}
-
-// hostPort returns the published host port of the server's API port.
-func hostPort(c dockerhost.Container) (string, error) {
-	for _, pb := range c.Ports[apiPort] {
-		if _, err := strconv.Atoi(pb.HostPort); err == nil {
-			return pb.HostPort, nil
-		}
-	}
-	return "", fmt.Errorf("container %s publishes no %s port", c.Name, apiPort)
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/kfirgollan/NebiusMocker/pkg/clock"
+	"github.com/kfirgollan/NebiusMocker/test/internal/kubectl"
 	"github.com/kfirgollan/NebiusMocker/test/internal/nebiuscli"
 	"github.com/kfirgollan/NebiusMocker/test/internal/testca"
 )
@@ -119,7 +120,7 @@ func startUserMachine(t *testing.T, d *docker, ca *testca.CA) *userMachine {
 	args := []string{
 		"run", "-d", "--name", name, "--label", testLabel, "--label", "nebius-mocker.owner=" + d.owner,
 		"-v", ca.CAFile + ":/nebius-mocker-ca.crt:ro",
-		"-v", kubectlBinary(t, "linux", arch) + ":/opt/nebius-mocker/bin/kubectl:ro",
+		"-v", kubectl.Binary(t, "linux", arch) + ":/opt/nebius-mocker/bin/kubectl:ro",
 		"-v", cliDir + ":/opt/nebius-cli",
 	}
 	for _, h := range append(slices.Clone(apiHosts), "host.docker.internal") {

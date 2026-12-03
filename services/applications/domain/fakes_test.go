@@ -15,6 +15,7 @@ import (
 	"github.com/kfirgollan/NebiusMocker/pkg/errs"
 	"github.com/kfirgollan/NebiusMocker/pkg/nid"
 	"github.com/kfirgollan/NebiusMocker/pkg/operations"
+	"github.com/kfirgollan/NebiusMocker/pkg/peer"
 	"github.com/kfirgollan/NebiusMocker/services/applications/domain"
 )
 
@@ -153,10 +154,30 @@ func (o *stagedOps) finish() {
 	o.pending = nil
 }
 
+// fakeInstaller records installs and answers with result.
+type fakeInstaller struct {
+	installs    []peer.K8sRelease
+	uninstalls  []string
+	result      peer.K8sReleaseResult
+	installErr  error
+	uninstallEr error
+}
+
+func (f *fakeInstaller) Install(_ context.Context, r peer.K8sRelease) (peer.K8sReleaseResult, error) {
+	f.installs = append(f.installs, r)
+	return f.result, f.installErr
+}
+
+func (f *fakeInstaller) Uninstall(_ context.Context, clusterID, releaseID string) error {
+	f.uninstalls = append(f.uninstalls, clusterID+"/"+releaseID)
+	return f.uninstallEr
+}
+
 type env struct {
-	svc      *domain.Service
-	releases *fakeReleases
-	ops      *stagedOps
+	svc       *domain.Service
+	releases  *fakeReleases
+	ops       *stagedOps
+	installer *fakeInstaller
 }
 
 func newEnv(t *testing.T) *env {
@@ -165,7 +186,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatalf("nid.NewGenerator: %v", err)
 	}
-	e := &env{releases: &fakeReleases{}, ops: &stagedOps{}}
+	e := &env{releases: &fakeReleases{}, ops: &stagedOps{}, installer: &fakeInstaller{result: peer.K8sReleaseResult{Installed: true}}}
 	clusters := fakeClusters{
 		runningID:  {ID: runningID, ProjectID: projectID, Running: true},
 		creatingID: {ID: creatingID, ProjectID: projectID},
@@ -175,7 +196,8 @@ func newEnv(t *testing.T) *env {
 	e.svc, err = domain.New(domain.Deps{
 		Releases: e.releases, Clusters: clusters,
 		Hierarchy: fakeHierarchy{clusters: clusters}, Ops: e.ops, IDs: ids, Clock: clock.NewManual(t0),
-		Config: domain.Config{ProjectID: projectID, Products: []string{"nebius/mlflow", "nebius/kuberay"}},
+		Config:    domain.Config{ProjectID: projectID, Products: []string{"nebius/mlflow", "nebius/kuberay", "nebius/ray-cluster"}},
+		Installer: e.installer,
 	})
 	if err != nil {
 		t.Fatalf("domain.New: %v", err)

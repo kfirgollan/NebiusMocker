@@ -49,6 +49,8 @@ func TestMK8sK3sParsed(t *testing.T) {
 		"NEBIUS_MOCKER_MK8S_K3S_MEMORY_RESERVE": "2048",
 		"NEBIUS_MOCKER_MK8S_K3S_MAX_AGENTS":     "7",
 		"NEBIUS_MOCKER_MK8S_K3S_START_TIMEOUT":  "90s",
+		"NEBIUS_MOCKER_MK8S_K3S_REGISTRIES":     "/etc/nebius-mocker/registries.yaml",
+		"NEBIUS_MOCKER_MK8S_K3S_REGISTRY_URL":   "http://host.docker.internal:4590/",
 	}))
 	if err != nil {
 		t.Fatalf("FromLookup: %v", err)
@@ -56,7 +58,8 @@ func TestMK8sK3sParsed(t *testing.T) {
 	k := c.MK8sK3s
 	if k.DockerHost != "tcp://docker.internal:2375" || k.BindIP != "0.0.0.0" || k.EndpointHost != "k8s.localhost" || k.AdminHost != "host.docker.internal" ||
 		k.WebhookURL != "https://mocker.internal:4566" || k.ServerMemory != 1<<30 || k.AgentMemory != 512<<20 ||
-		k.AgentCPU != 1.5 || k.MemoryReserve != 2048 || k.MaxAgents != 7 || k.StartTimeout != 90*time.Second {
+		k.AgentCPU != 1.5 || k.MemoryReserve != 2048 || k.MaxAgents != 7 || k.StartTimeout != 90*time.Second ||
+		k.Registries != "/etc/nebius-mocker/registries.yaml" || k.RegistryURL != "http://host.docker.internal:4590" {
 		t.Fatalf("parsed k3s config = %+v", k)
 	}
 	if k.Images["1.35"] != "registry.local/k3s:custom" || k.Images["1.40"] != "registry.local/k3s:new" {
@@ -93,6 +96,8 @@ func TestMK8sK3sRejectsBadValues(t *testing.T) {
 		{"WEBHOOK_URL", "mocker:4566"},
 		{"WEBHOOK_URL", "ftp://mocker:4566"},
 		{"WEBHOOK_URL", "http://mocker:4566/some/path"},
+		{"REGISTRY_URL", "host.docker.internal:4590"},
+		{"REGISTRY_URL", "http://host.docker.internal:4590/v2"},
 		{"SERVER_MEMORY", "0"},
 		{"SERVER_MEMORY", "lots"},
 		{"AGENT_MEMORY", "-1Mi"},

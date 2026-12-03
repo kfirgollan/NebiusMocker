@@ -14,7 +14,7 @@ func TestFromLookupApplications(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(c.Applications.Products, "nebius/soperator") || len(c.Applications.Products) != 6 {
+	if !slices.Contains(c.Applications.Products, "nebius/soperator") || !slices.Contains(c.Applications.Products, "nebius/ray-cluster") || len(c.Applications.Products) != 9 {
 		t.Fatalf("default products = %v", c.Applications.Products)
 	}
 	c, err = FromLookup(env(map[string]string{"NEBIUS_MOCKER_APPLICATIONS_PRODUCTS": "acme/one, acme/two"}))

@@ -165,6 +165,9 @@ func (s *Service) checkControlPlane(cp *mk8spb.ControlPlaneSpec, current string)
 	if err := checkClusterSupported(cp); err != nil {
 		return err
 	}
+	if err := s.checkAuditLogs(cp); err != nil {
+		return err
+	}
 	v := cp.GetVersion()
 	if v == "" {
 		v = current
@@ -281,6 +284,7 @@ func (s *Service) backendCluster(c *mk8spb.Cluster) BackendCluster {
 	bc := BackendCluster{
 		ID: c.GetMetadata().GetId(), ProjectID: c.GetMetadata().GetParentId(), Name: c.GetMetadata().GetName(),
 		Version: s.versions.clusterMinor(c), EtcdClusterSize: etcdSize(cp),
+		SubnetID: cp.GetSubnetId(), AuditLogs: cp.GetAuditLogs() != nil,
 	}
 	if cidrs := c.GetSpec().GetKubeNetwork().GetServiceCidrs(); len(cidrs) > 0 {
 		bc.ServiceCIDR = cidrs[0]
