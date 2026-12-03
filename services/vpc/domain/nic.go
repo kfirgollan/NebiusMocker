@@ -370,6 +370,9 @@ func assignedTo(a *vpcpb.Allocation) string {
 	if ni := a.GetStatus().GetAssignment().GetNetworkInterface(); ni != nil {
 		return ni.GetInstanceId() + "/" + ni.GetName()
 	}
+	if lb := a.GetStatus().GetAssignment().GetLoadBalancer(); lb != nil {
+		return "load balancer " + lb.GetId()
+	}
 	return "another resource"
 }
 

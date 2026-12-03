@@ -93,6 +93,9 @@ func (m *Module) Register(ctx context.Context, reg grpc.ServiceRegistrar, deps m
 	if err := peer.Provide[peer.NetworkInterfaces](deps.Peers, peer.NetworkInterfacesKey, nicPeer{svc: svc.NICs()}); err != nil {
 		return fmt.Errorf("vpc: %w", err)
 	}
+	if err := peer.Provide[peer.LoadBalancerAddresses](deps.Peers, peer.LoadBalancerAddressesKey, lbPeer{svc: svc.LoadBalancers()}); err != nil {
+		return fmt.Errorf("vpc: %w", err)
+	}
 	if err := peer.Provide[peer.Networks](deps.Peers, peer.NetworksKey, networksPeer{b: svc.NetworkBindings()}); err != nil {
 		return fmt.Errorf("vpc: %w", err)
 	}

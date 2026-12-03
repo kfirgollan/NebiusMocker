@@ -46,3 +46,21 @@ func (p nicPeer) BindInterface(ctx context.Context, b peer.InterfaceBinding) (pe
 func (p nicPeer) ReleaseInterface(ctx context.Context, instanceID, name string) error {
 	return p.svc.ReleaseInterface(ctx, instanceID, name)
 }
+
+// lbPeer provides peer.LoadBalancerAddresses (mk8s LoadBalancer Services).
+type lbPeer struct{ svc *domain.LBService }
+
+var _ peer.LoadBalancerAddresses = lbPeer{}
+
+// BindLoadBalancer implements peer.LoadBalancerAddresses.
+func (p lbPeer) BindLoadBalancer(ctx context.Context, b peer.LoadBalancerBinding) (peer.LoadBalancerAddress, error) {
+	return p.svc.BindLoadBalancer(ctx, domain.LBBinding{
+		LoadBalancerID: b.LoadBalancerID, ProjectID: b.ProjectID, SubnetID: b.SubnetID, Name: b.Name,
+		Internal: b.Internal, AllocationID: b.AllocationID, PoolID: b.PoolID,
+	})
+}
+
+// ReleaseLoadBalancer implements peer.LoadBalancerAddresses.
+func (p lbPeer) ReleaseLoadBalancer(ctx context.Context, loadBalancerID string) error {
+	return p.svc.ReleaseLoadBalancer(ctx, loadBalancerID)
+}

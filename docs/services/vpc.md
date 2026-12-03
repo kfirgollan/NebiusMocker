@@ -20,7 +20,8 @@
 | All `nebius_vpc_v1_*` resources and data sources (incl. `nebius_vpc_v1_default_network`) with the official Terraform provider | ✅ e2e: `test/terraform/vpc` |
 | `nebius vpc network\|subnet list\|get-by-name` with the official CLI | ✅ e2e: `test/terraform/vpc/cli_test.go` |
 | `status.assignment` of allocations: set by compute for instance network interfaces through `peer.NetworkInterfaces` (dynamic and user allocations, `PRIMARY`/`PUBLIC`/`ALIAS`) | ✅ unit tests (`services/vpc/domain/nic_test.go`), compute contract and Terraform suites |
-| `TargetGroupService` (needs compute instances), load balancer assignments | Not yet |
+| `status.assignment.load_balancer` of allocations: set for mk8s `LoadBalancer` Services through `peer.LoadBalancerAddresses` | ✅ unit tests (`services/vpc/domain/lb_test.go`), `make e2e-mk8s` |
+| `TargetGroupService` (needs compute instances), a load balancer resource (`vpcloadbalancer` IDs exist only in assignments) | Not yet |
 | Quotas on every user-created kind: `vpc.network.count`, `vpc.subnet.count`, `vpc.pool.count`, `vpc.allocation.count`, `vpc.ipv4-address.public.count`, `vpc.routetable.count`, `vpc.route.count`, `vpc.securitygroup.count`, `vpc.securityrule.count` ([quotas.md](quotas.md)) | ✅ contract: `test/contract/quotas_*`, e2e: `test/terraform/quotas` |
 | `vpc.v1alpha1` (second view of the same resources, see [v1alpha1](#v1alpha1-a-second-view-of-the-same-resources)): `AllocationService` Get, GetByName, List, Create, Update, Delete; `PoolService`, `SubnetService` (+ ListByNetwork), `NetworkService` (+ GetDefault) Get, GetByName, List; `ScopeService` Get, GetByName, List; `nebius.common.v1alpha1.OperationService` Get, List | ✅ contract: `test/contract/vpc_v1alpha1_*` |
 | `nebius_vpc_v1alpha1_allocation` (resource and data source) and the `network`, `pool`, `scope`, `subnet` data sources with the official Terraform provider | ✅ e2e: `test/terraform/vpc/v1alpha1_*` |
@@ -102,6 +103,16 @@ Outputs must be deterministic and must survive an empty `terraform plan`, so **s
   (`ALLOCATED`) and survives. Binding is idempotent and atomic (under the VPC lock); security groups must belong to the
   subnet's network, and an empty list resolves to the network's default group. A subnet with assigned allocations
   cannot be deleted; AllocationService.Update keeps the assignment.
+- **Load balancers** (`peer.LoadBalancerAddresses`, provided to mk8s, `services/vpc/domain/lb.go`). Nebius gives every
+  MK8s `LoadBalancer` Service an address ([docs](https://docs.nebius.com/kubernetes/clusters/load-balancer)): public by
+  default, private for `nebius.com/load-balancer-type: internal`, an existing allocation with
+  `nebius.com/load-balancer-allocation-id` ("its type must match the load balancer type"), a public pool with
+  `nebius.com/load-balancer-pool-id`; the listener lives in the cluster's control-plane subnet. The address is an
+  allocation with `status.assignment.load_balancer.id` = a `vpcloadbalancer-…` ID (the proto's `LoadBalancerAssignment`),
+  `ASSIGNED`, `details.subnet_id` = the control-plane subnet. A created one is `static = false`, named
+  `<cluster ID>-<namespace>-<service>` *(mock name)*, public addresses come from the subnet's public space or the
+  project's `default-public-pool`; it is deleted when the Service goes. A user allocation is validated like a NIC's
+  (project, visibility, subnet, not assigned) and only unassigned on release.
 - **Allocation updates** follow `allocation.proto`. `cidr` is `IMMUTABLE`, and the provider plans a replacement when
   it changes. The `pool` oneof "may be changed only from subnet_id to pool_id, and the new pool_id must be equal to
   status.details.pool_id". The provider plans every `subnet_id`/`pool_id` change and a private↔public switch as an
