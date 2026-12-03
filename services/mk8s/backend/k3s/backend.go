@@ -254,8 +254,14 @@ func (b *Backend) sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// adminHost is where the mocker reaches published API server ports.
+// adminHost is where the mocker reaches published API server ports:
+// NEBIUS_MOCKER_MK8S_K3S_ADMIN_HOST when set (a mocker in a container dials
+// host.docker.internal), else the bind address, 127.0.0.1 when that is
+// unspecified (a mocker on the Docker host).
 func (b *Backend) adminHost() string {
+	if b.cfg.AdminHost != "" {
+		return b.cfg.AdminHost
+	}
 	if ip := net.ParseIP(b.cfg.BindIP); ip == nil || ip.IsUnspecified() {
 		return "127.0.0.1"
 	}

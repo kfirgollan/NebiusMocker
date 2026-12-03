@@ -168,8 +168,10 @@ func (b *Backend) startServer(ctx context.Context, c domain.BackendCluster, imag
 		return "", fmt.Errorf("volume of %s: %w", c.ID, err)
 	}
 	sans := []string{"127.0.0.1", "localhost", serverAlias(c.ID)}
-	if !slices.Contains(sans, b.cfg.EndpointHost) {
-		sans = append(sans, b.cfg.EndpointHost)
+	for _, h := range []string{b.cfg.EndpointHost, b.adminHost()} {
+		if !slices.Contains(sans, h) {
+			sans = append(sans, h)
+		}
 	}
 	cmd := []string{
 		"server",

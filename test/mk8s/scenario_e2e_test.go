@@ -175,7 +175,7 @@ func TestK3sScenario(t *testing.T) {
 
 	hostCheck(t, e, cluster, len(want))
 	workloads(t, e, len(want), gpuNames)
-	viewer(t, e, clusterID)
+	viewer(t, e, clusterID, "cuda")
 	scale(t, e, tf, cpuID, clusterID)
 	inPlace(t, e, tf, cpuID)
 	rollout(t, e, tf, cpuID)

@@ -92,7 +92,7 @@ func kubectlJSON(t *testing.T, e *env, out any, args string) {
 // viewer checks the documented IAM → Kubernetes mapping with a service
 // account in the viewers group, authenticated the way users do: key
 // exchange from a CLI profile with the service account's credentials file.
-func viewer(t *testing.T, e *env, clusterID string) {
+func viewer(t *testing.T, e *env, clusterID, pod string) {
 	t.Helper()
 	var sa struct {
 		Metadata struct {
@@ -126,7 +126,7 @@ nebius --profile admin iam auth-public-key generate --service-account-id %s --ou
 	if who.Status.UserInfo.Username != sa.Metadata.ID || !slices.Contains(who.Status.UserInfo.Groups, "nebius:viewer") {
 		t.Fatalf("viewer identity = %+v, want %s in nebius:viewer", who.Status.UserInfo, sa.Metadata.ID)
 	}
-	if out := e.user.sh(t, "kubectl "+kc+" get pods -A -o name"); !strings.Contains(out, "pod/cuda") {
+	if out := e.user.sh(t, "kubectl "+kc+" get pods -A -o name"); !strings.Contains(out, "pod/"+pod) {
 		t.Fatalf("viewer cannot list pods:\n%s", out)
 	}
 	out, err := e.user.try(t.Context(), "kubectl "+kc+" create deployment denied --image="+pauseImage)

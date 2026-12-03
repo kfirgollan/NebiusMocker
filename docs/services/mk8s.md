@@ -204,8 +204,7 @@ write (`test/contract/mk8s_authz_test.go`).
   `recovery_policy`); `auto_repair.conditions` is rejected.
 - Real node images and GPU drivers: nodes are management-plane compute instances (no VM boots), and Kubernetes nodes
   exist only with a Kubernetes backend.
-- k3s backend: `public_endpoint.allowed_cidrs` is rejected, `etcd_cluster_size` 3 runs one server, and the mocker must run on the Docker host (it
-  reaches each API server on its published port).
+- k3s backend: `public_endpoint.allowed_cidrs` is rejected and `etcd_cluster_size` 3 runs one server.
 
 ## Terraform
 
@@ -364,7 +363,23 @@ Terraform's provider can use `no_tls_verify = true` instead of trusting the CA.
   published on `127.0.0.1` and reachable from the host as usual.
 - **kubectl in a container:** set `NEBIUS_MOCKER_MK8S_K3S_ENDPOINT_HOST=host.docker.internal` (the certificate covers
   it) and give the container `--add-host` entries for the API names → `host-gateway`. `make e2e-mk8s` runs this way.
-- The mocker must run on the Docker host (not in a container): it reaches each API server on its published port.
+- **The mocker in a container:** mount the Docker socket and set three settings, so the mocker, the API servers and
+  the clients all meet on the Docker host's published ports:
+  ```bash
+  docker run -d -p 4566:4566 -v /var/run/docker.sock:/var/run/docker.sock \
+    --add-host host.docker.internal:host-gateway \
+    -e NEBIUS_MOCKER_MK8S_BACKEND=k3s \
+    -e NEBIUS_MOCKER_MK8S_K3S_ENDPOINT_HOST=host.docker.internal \
+    -e NEBIUS_MOCKER_MK8S_K3S_ADMIN_HOST=host.docker.internal \
+    -e NEBIUS_MOCKER_MK8S_K3S_WEBHOOK_URL=http://host.docker.internal:4566 \
+    nebius-mocker:dev
+  ```
+  `ADMIN_HOST` is where the mocker dials each API server's published port (inside a container, `127.0.0.1` is the
+  container itself); the server certificate covers it. `WEBHOOK_URL` names the mocker's **published** edge port (use
+  `https://` when the edge serves TLS). On Linux, publish the API servers where `host-gateway` reaches them
+  (`NEBIUS_MOCKER_MK8S_K3S_BIND_IP=0.0.0.0`, or the `docker0` address). `make e2e-mk8s` runs this setup
+  (`TestK3sMockerInContainer`): Terraform creates a cluster and a one-node group, kubectl in a second container lists
+  the node, a viewer service account lists pods and cannot create one, and destroy leaves no k3s container.
 
 Tested by `make e2e-mk8s` (`test/mk8s`): Terraform creates a network, a cluster, a CPU node group (labels, a taint)
 and a GPU node group; `get-credentials` and kubectl in a Linux user-machine container see the nodes (named after their

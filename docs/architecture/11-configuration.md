@@ -84,6 +84,7 @@ answer.
 | `NEBIUS_MOCKER_MK8S_K3S_IMAGES` | `1.33…1.37` → `rancher/k3s:v1.3x.y-k3s1` | `version=image,…`: the k3s image per control-plane version (entries replace the defaults of the same version). Every version of `NEBIUS_MOCKER_MK8S_VERSIONS` needs one |
 | `NEBIUS_MOCKER_MK8S_K3S_BIND_IP` | `127.0.0.1` | Host address the API server port is published on |
 | `NEBIUS_MOCKER_MK8S_K3S_ENDPOINT_HOST` | `127.0.0.1` | Host in `status.control_plane.endpoints` and in the API server certificate. `host.docker.internal` for kubectl in containers |
+| `NEBIUS_MOCKER_MK8S_K3S_ADMIN_HOST` | `BIND_IP` (`127.0.0.1` when unspecified) | Host the mocker itself dials the published API server ports on (readiness, nodes, drain). Set `host.docker.internal` when the mocker runs in a container; the API server certificate covers it |
 | `NEBIUS_MOCKER_MK8S_K3S_WEBHOOK_URL` | `http(s)://host.docker.internal:<edge port>` | Where the k3s API servers reach the mocker's TokenReview webhook. Set it on Linux when the mocker is not reachable as `host.docker.internal` |
 | `NEBIUS_MOCKER_MK8S_K3S_SERVER_MEMORY` / `_AGENT_MEMORY` | `768Mi` / `384Mi` | Memory estimate of a cluster's server and of each node agent, for admission |
 | `NEBIUS_MOCKER_MK8S_K3S_AGENT_CPU` | `0.5` | CPU estimate per agent: at most `NCPU / AGENT_CPU` agents |

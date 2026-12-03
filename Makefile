@@ -79,14 +79,18 @@ e2e-registry: ## Harbor-backed registry tests (needs Docker): CLI login + creden
 
 # e2e-mk8s runs Managed Kubernetes on the k3s backend: the in-process mocker
 # starts real k3s servers and agents in Docker; the user's tools (nebius CLI,
-# kubectl) run in a Linux container that trusts the mocker's TLS CA.
+# kubectl) run in a Linux container that trusts the mocker's TLS CA. It also
+# builds the mocker image and runs it as a container with the Docker socket
+# mounted (TestK3sMockerInContainer).
 # deploy/k3s/reap.sh removes k3s leftovers of mockers that are gone.
 MK8S_CLEANUP := ./deploy/docker/reap.sh nebius-mocker.test=mk8s nebius-mocker.backend=k3s
 
-e2e-mk8s: ## Managed Kubernetes on k3s (needs Docker + terraform): Terraform, get-credentials, kubectl, IAM groups, capacity
+e2e-mk8s: ## Managed Kubernetes on k3s (needs Docker + terraform): Terraform, get-credentials, kubectl, IAM groups, capacity, mocker in a container
 	@$(MK8S_CLEANUP)
-	@status=0; $(GO) test -tags e2e_mk8s -count=1 -timeout 60m -v ./test/mk8s/... || status=$$?; \
-	$(MK8S_CLEANUP); exit $$status
+	@image=nebius-mocker:e2e-mk8s-$$$$; status=0; \
+	$(MAKE) --no-print-directory docker-image IMAGE=$$image && \
+	NEBIUS_MOCKER_E2E_IMAGE=$$image $(GO) test -tags e2e_mk8s -count=1 -timeout 60m -v ./test/mk8s/... || status=$$?; \
+	$(MK8S_CLEANUP); docker rmi -f $$image >/dev/null 2>&1 || true; exit $$status
 
 # e2e-msp runs Managed PostgreSQL and Managed MLflow on the docker backends:
 # the in-process mocker starts real PostgreSQL, PgBouncer and MLflow

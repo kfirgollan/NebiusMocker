@@ -29,6 +29,12 @@ type MK8sK3sConfig struct {
 	// server certificate (NEBIUS_MOCKER_MK8S_K3S_ENDPOINT_HOST). Clients that
 	// run in containers reach the published port as host.docker.internal.
 	EndpointHost string
+	// AdminHost is where the mocker itself dials the published API server
+	// ports (readiness, node work), NEBIUS_MOCKER_MK8S_K3S_ADMIN_HOST. Empty:
+	// BindIP, or 127.0.0.1 when BindIP is unspecified, which is right for a
+	// mocker on the Docker host. A mocker in a container sets
+	// host.docker.internal; the API server certificate covers it.
+	AdminHost string
 	// WebhookURL is where the k3s API servers reach the mocker's TokenReview
 	// webhook, scheme://host:port of the edge
 	// (NEBIUS_MOCKER_MK8S_K3S_WEBHOOK_URL). Empty: host.docker.internal on the
@@ -92,6 +98,7 @@ func mk8sK3sParsers(k *MK8sK3sConfig) []struct {
 		{"MK8S_K3S_IMAGES", func(s string) error { return parseK3sImages(s, k.Images) }},
 		{"MK8S_K3S_BIND_IP", func(s string) error { return parseIP(s, &k.BindIP) }},
 		{"MK8S_K3S_ENDPOINT_HOST", func(s string) error { k.EndpointHost = s; return nil }},
+		{"MK8S_K3S_ADMIN_HOST", func(s string) error { return parseHost(s, &k.AdminHost) }},
 		{"MK8S_K3S_WEBHOOK_URL", func(s string) error { return parseWebhookURL(s, &k.WebhookURL) }},
 		{"MK8S_K3S_SERVER_MEMORY", func(s string) error { return parseBytes(s, &k.ServerMemory) }},
 		{"MK8S_K3S_AGENT_MEMORY", func(s string) error { return parseBytes(s, &k.AgentMemory) }},
@@ -140,6 +147,18 @@ func parseK3sImages(s string, images map[string]string) error {
 func parseIP(s string, out *string) error {
 	if net.ParseIP(s) == nil {
 		return fmt.Errorf("want an IP address, got %q", s)
+	}
+	*out = s
+	return nil
+}
+
+// parseHost accepts a bare host name or IP address (no scheme, no port).
+func parseHost(s string, out *string) error {
+	if net.ParseIP(s) == nil {
+		u, err := url.Parse("https://" + s)
+		if err != nil || u.Hostname() != s || strings.ContainsAny(s, "/:@ ") {
+			return fmt.Errorf("want a host name or IP address without scheme or port, got %q", s)
+		}
 	}
 	*out = s
 	return nil

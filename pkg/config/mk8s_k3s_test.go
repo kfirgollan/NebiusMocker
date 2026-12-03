@@ -42,6 +42,7 @@ func TestMK8sK3sParsed(t *testing.T) {
 		"NEBIUS_MOCKER_MK8S_K3S_BIND_IP":        "0.0.0.0",
 		"NEBIUS_MOCKER_MK8S_K3S_ENDPOINT_HOST":  "k8s.localhost",
 		"NEBIUS_MOCKER_MK8S_K3S_WEBHOOK_URL":    "https://mocker.internal:4566/",
+		"NEBIUS_MOCKER_MK8S_K3S_ADMIN_HOST":     "host.docker.internal",
 		"NEBIUS_MOCKER_MK8S_K3S_SERVER_MEMORY":  "1Gi",
 		"NEBIUS_MOCKER_MK8S_K3S_AGENT_MEMORY":   "512Mi",
 		"NEBIUS_MOCKER_MK8S_K3S_AGENT_CPU":      "1.5",
@@ -53,7 +54,7 @@ func TestMK8sK3sParsed(t *testing.T) {
 		t.Fatalf("FromLookup: %v", err)
 	}
 	k := c.MK8sK3s
-	if k.DockerHost != "tcp://docker.internal:2375" || k.BindIP != "0.0.0.0" || k.EndpointHost != "k8s.localhost" ||
+	if k.DockerHost != "tcp://docker.internal:2375" || k.BindIP != "0.0.0.0" || k.EndpointHost != "k8s.localhost" || k.AdminHost != "host.docker.internal" ||
 		k.WebhookURL != "https://mocker.internal:4566" || k.ServerMemory != 1<<30 || k.AgentMemory != 512<<20 ||
 		k.AgentCPU != 1.5 || k.MemoryReserve != 2048 || k.MaxAgents != 7 || k.StartTimeout != 90*time.Second {
 		t.Fatalf("parsed k3s config = %+v", k)
@@ -86,6 +87,9 @@ func TestMK8sK3sRejectsBadValues(t *testing.T) {
 		{"IMAGES", "1.35="},
 		{"IMAGES", "latest=rancher/k3s"},
 		{"BIND_IP", "localhost"},
+		{"ADMIN_HOST", "host.docker.internal:6443"},
+		{"ADMIN_HOST", "https://host.docker.internal"},
+		{"ADMIN_HOST", "a/b"},
 		{"WEBHOOK_URL", "mocker:4566"},
 		{"WEBHOOK_URL", "ftp://mocker:4566"},
 		{"WEBHOOK_URL", "http://mocker:4566/some/path"},

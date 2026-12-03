@@ -126,6 +126,23 @@ func TestEnsureClusterServerSpec(t *testing.T) {
 	}
 }
 
+// TestEnsureClusterAdminHost: a mocker in a container (ADMIN_HOST set) dials
+// the published port on that host, and the server certificate covers it.
+func TestEnsureClusterAdminHost(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, func(o *Options) { o.Config.AdminHost = "host.docker.internal" })
+	if _, err := h.b.EnsureCluster(t.Context(), testClusterSpec(testCluster)); err != nil {
+		t.Fatalf("EnsureCluster: %v", err)
+	}
+	port := h.docker.containerNamed(t, h.b.serverName(testCluster)).Ports[apiPort][0].HostPort
+	if build := h.lastBuild(t); build.base != "https://host.docker.internal:"+port {
+		t.Errorf("Kubernetes client base = %q, want https://host.docker.internal:%s", build.base, port)
+	}
+	if spec := h.docker.spec(h.b.serverName(testCluster)); !slices.Contains(spec.Cmd, "--tls-san=host.docker.internal") {
+		t.Errorf("server command %v lacks --tls-san=host.docker.internal", spec.Cmd)
+	}
+}
+
 func assertRBAC(t *testing.T, manifest string) {
 	t.Helper()
 	got := map[string][]string{} // binding name -> its role, then its groups
