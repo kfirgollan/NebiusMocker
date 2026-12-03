@@ -94,6 +94,8 @@ type Config struct {
 	MK8s MK8sConfig
 	// Applications configures Nebius Applications (NEBIUS_MOCKER_APPLICATIONS_*).
 	Applications ApplicationsConfig
+	// Logging configures Observability Logs (NEBIUS_MOCKER_LOGGING_*).
+	Logging LoggingConfig
 	// MSP configures Managed PostgreSQL and Managed MLflow (NEBIUS_MOCKER_MSP_*).
 	MSP MSPConfig
 	// MK8sK3s configures the k3s backend of Managed Kubernetes
@@ -241,6 +243,7 @@ func Default() Config {
 		DNS:          defaultDNS(),
 		MK8s:         defaultMK8s(),
 		Applications: defaultApplications(),
+		Logging:      defaultLogging(),
 		MSP:          defaultMSP(),
 		MK8sK3s:      defaultMK8sK3s(),
 		Auth:         defaultAuth(),
@@ -338,6 +341,7 @@ func areaParsers(c *Config) []struct {
 		billingParsers(&c.Billing),
 		mk8sParsers(&c.MK8s),
 		applicationsParsers(&c.Applications),
+		loggingParsers(&c.Logging),
 		mspParsers(&c.MSP),
 		mk8sK3sParsers(&c.MK8sK3s),
 		tlsParsers(&c.TLS),

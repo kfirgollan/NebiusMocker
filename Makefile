@@ -5,7 +5,7 @@ GO        ?= go
 LINT      := $(GO) tool -modfile=tools/go.mod golangci-lint
 BIN_DIR   := bin
 
-.PHONY: all build fmt lint test e2e e2e-sandbox e2e-isolation e2e-storage e2e-images e2e-filesystems e2e-registry e2e-mk8s e2e-msp e2e-provider-acc docker-image check hooks run tidy clean
+.PHONY: all build fmt lint test e2e e2e-sandbox e2e-logging e2e-isolation e2e-storage e2e-images e2e-filesystems e2e-registry e2e-mk8s e2e-msp e2e-provider-acc docker-image check hooks run tidy clean
 
 all: check
 
@@ -38,6 +38,9 @@ AZURITE_CLEANUP := docker ps -aq --filter label=nebius-mocker.test=azurite --fil
 e2e-sandbox: ## Sandboxes only: two sandboxes applied by parallel Terraform runs, the Go SDK and the nebius CLI (part of e2e)
 	$(GO) test -tags e2e -count=1 -v ./test/terraform/sandbox/... ./test/sandbox/...
 
+e2e-logging: ## Observability Logs read API with the official logcli (downloads the pinned release once; no Docker)
+	$(GO) test -tags e2e_logging -count=1 -v ./test/logging/...
+
 e2e-storage: ## RustFS/Azurite-backed tests (needs Docker); the containers are started and removed by the tests
 	@$(RUSTFS_CLEANUP); $(AZURITE_CLEANUP)
 	@status=0; $(GO) test -tags e2e_storage -count=1 -v ./pkg/objstore/... ./services/storage/... ./test/... || status=$$?; \
@@ -67,15 +70,17 @@ docker-image: ## Build the nebius-mocker container image ($(IMAGE)) for the loca
 
 # e2e-registry builds the mocker image, starts a throwaway Harbor
 # (deploy/harbor/harbor.sh), runs the CLI/docker/SDK tests against the mocker
-# running as a container (the documented setup), and always removes it all.
-REGISTRY_CLEANUP := docker ps -aq --filter label=nebius-mocker.test=registry | xargs docker rm -f -v >/dev/null 2>&1 || true
+# running as a container (the documented setup), and always removes it all,
+# including k3s containers of a mocker that could not remove them itself
+# (TestNodesPullAsServiceAccount runs the k3s backend too).
+REGISTRY_CLEANUP := docker ps -aq --filter label=nebius-mocker.test=registry | xargs docker rm -f -v >/dev/null 2>&1 || true; ./deploy/docker/reap.sh nebius-mocker.backend=k3s >/dev/null 2>&1 || true
 
-e2e-registry: ## Harbor-backed registry tests (needs Docker): CLI login + credential helper, docker push/pull, SDK artifacts
+e2e-registry: ## Harbor-backed registry tests (needs Docker): CLI login + credential helper, docker push/pull, SDK artifacts, mk8s nodes pulling as their service account
 	@dir=$$(mktemp -d "$${TMPDIR:-/tmp}/nebius-mocker-harbor.XXXXXX"); image=nebius-mocker:e2e-$$$$; \
 	trap './deploy/harbor/harbor.sh down "'"$$dir"'"; $(REGISTRY_CLEANUP); docker rmi -f '"$$image"' >/dev/null 2>&1 || true' EXIT INT TERM; \
 	$(MAKE) --no-print-directory docker-image IMAGE=$$image && \
 	./deploy/harbor/harbor.sh up "$$dir" && . "$$dir/env" && \
-	NEBIUS_MOCKER_E2E_IMAGE=$$image $(GO) test -tags e2e_registry -count=1 -v ./test/registry/...
+	NEBIUS_MOCKER_E2E_IMAGE=$$image $(GO) test -tags e2e_registry -count=1 -timeout 30m -v ./test/registry/...
 
 # e2e-mk8s runs Managed Kubernetes on the k3s backend: the in-process mocker
 # starts real k3s servers and agents in Docker; the user's tools (nebius CLI,

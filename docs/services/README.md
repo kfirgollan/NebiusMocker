@@ -24,10 +24,10 @@ Tiers are defined in [architecture/01](../architecture/01-goals-and-scope.md#fid
 | Managed PostgreSQL | [msp-postgresql.md](msp-postgresql.md) | 2 | 15 | 1 / 2 | **T2** ✅ implemented (clusters, backups, restore/PITR; `mock` backend); **T3** ✅ `docker` backend: real PostgreSQL + PgBouncer (`make e2e-msp`) | — |
 | Managed MLflow | [msp-mlflow.md](msp-mlflow.md) | 1 | 7 | 1 / 2 | **T2** ✅ implemented (`mock` backend); **T3** ✅ `docker` backend: real MLflow tracking server, artifacts in Object Storage (`make e2e-msp`) | — |
 | AI (endpoints, jobs, devlabs) | [ai.md](ai.md) | 4 | 23 | 1 / 2 | **T2** endpoint inventory (stub data plane), T0 rest | T1 jobs/devlabs (M4) |
-| Applications | [applications.md](applications.md) | 2 | 7 | 1 / 2 | T1 k8s release ✅ implemented (inventory only), T0 rest | T2 with k3s (Phase B) |
+| Applications | [applications.md](applications.md) | 2 | 7 | 1 / 2 | T1 k8s release ✅ implemented: `nebius/ray-cluster` installs KubeRay on the mk8s k3s backend, other products inventory only; T0 rest | Charts of the other products |
 | Tunnel | [tunnel.md](tunnel.md) | 1 | 5 | 1 / 2 | T1 ✅ implemented (inventory only: no agent can connect) | Data plane if the agent protocol is documented |
 | Audit | [audit.md](audit.md) | 2 | 5 | 0 / 0 | **T2** | — |
-| Logging | [logging.md](logging.md) | 2 | 5 | 0 / 0 | T0 | T1 (M4) |
+| Logging | [logging.md](logging.md) | 2 | 5 | 0 / 0 | **T1** ✅ Loki-compatible read API (`logcli`, Grafana) on the edge port, in-memory store filled through `peer.Logs`; gRPC export/agent services T0; mk8s audit logs written | Export (M4) |
 | Maintenance | [maintenance.md](maintenance.md) | 1 | 3 | 0 / 0 | T0 | T1 (M4) |
 | Common (operations) | [common.md](common.md) | 2 | 4 | all | **T2** (framework) | — |
 

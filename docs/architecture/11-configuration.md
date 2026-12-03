@@ -65,6 +65,8 @@ for new clusters); see [services/mk8s.md](../services/mk8s.md#configuration).
 Applications: `NEBIUS_MOCKER_APPLICATIONS_PRODUCTS` (comma-separated Marketplace product slugs a K8s release may install;
 default `nebius/soperator,nebius/nvidia-gpu-operator,nebius/nvidia-network-operator,nebius/kuberay,nebius/jupyterhub,nebius/mlflow`);
 see [services/applications.md](../services/applications.md#configuration).
+Logging: `NEBIUS_MOCKER_LOGGING_MAX_ENTRIES` (default `100000`, positive integer: the bound of the in-memory log store
+across all projects, oldest entries dropped first); see [services/logging.md](../services/logging.md#configuration).
 DNS: `NEBIUS_MOCKER_DNS_LISTEN` (default `:4653`, UDP and TCP; `off` disables it) is the address of the DNS responder
 that answers from the mock's zones; see [services/dns.md](../services/dns.md#configuration).
 Quotas: `NEBIUS_MOCKER_QUOTAS_LIMITS` (comma-separated `name=limit`, `Ki`…`Pi` suffixes for byte quotas, e.g.
@@ -86,6 +88,8 @@ answer.
 | `NEBIUS_MOCKER_MK8S_K3S_ENDPOINT_HOST` | `127.0.0.1` | Host in `status.control_plane.endpoints` and in the API server certificate. `host.docker.internal` for kubectl in containers |
 | `NEBIUS_MOCKER_MK8S_K3S_ADMIN_HOST` | `BIND_IP` (`127.0.0.1` when unspecified) | Host the mocker itself dials the published API server ports on (readiness, nodes, drain). Set `host.docker.internal` when the mocker runs in a container; the API server certificate covers it |
 | `NEBIUS_MOCKER_MK8S_K3S_WEBHOOK_URL` | `http(s)://host.docker.internal:<edge port>` | Where the k3s API servers reach the mocker's TokenReview webhook. Set it on Linux when the mocker is not reachable as `host.docker.internal` |
+| `NEBIUS_MOCKER_MK8S_K3S_REGISTRIES` | none | Path of a k3s `registries.yaml` (mirrors, credentials) given to every server and agent at `/etc/rancher/k3s/registries.yaml`; read and validated at startup |
+| `NEBIUS_MOCKER_MK8S_K3S_REGISTRY_URL` | `http(s)://host.docker.internal:<registry listen port>` | Where nodes reach the Container Registry docker front to pull as their node group's service account (only with `NEBIUS_MOCKER_REGISTRY_BACKEND=harbor`; setting it without the front fails startup). Set the **published** front port when the mocker runs in a container |
 | `NEBIUS_MOCKER_MK8S_K3S_SERVER_MEMORY` / `_AGENT_MEMORY` | `768Mi` / `384Mi` | Memory estimate of a cluster's server and of each node agent, for admission |
 | `NEBIUS_MOCKER_MK8S_K3S_AGENT_CPU` | `0.5` | CPU estimate per agent: at most `NCPU / AGENT_CPU` agents |
 | `NEBIUS_MOCKER_MK8S_K3S_MEMORY_RESERVE` | `1Gi` | Host memory admission always leaves free |

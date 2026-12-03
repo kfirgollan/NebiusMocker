@@ -17,6 +17,7 @@ import (
 	"github.com/kfirgollan/NebiusMocker/services/dns"
 	"github.com/kfirgollan/NebiusMocker/services/iam"
 	"github.com/kfirgollan/NebiusMocker/services/kms"
+	"github.com/kfirgollan/NebiusMocker/services/logging"
 	"github.com/kfirgollan/NebiusMocker/services/mk8s"
 	"github.com/kfirgollan/NebiusMocker/services/mspmlflow"
 	"github.com/kfirgollan/NebiusMocker/services/msppostgresql"
@@ -29,5 +30,5 @@ import (
 )
 
 func main() {
-	os.Exit(mocker.Main(iam.New(), compute.New(), registry.New(), kms.New(), storage.New(), mysterybox.New(), vpc.New(), ai.New(), audit.New(), dns.New(), mk8s.New(), applications.New(), tunnel.New(), capacity.New(), billing.New(), quotas.New(), mspmlflow.New(), msppostgresql.New()))
+	os.Exit(mocker.Main(iam.New(), compute.New(), registry.New(), kms.New(), storage.New(), mysterybox.New(), vpc.New(), ai.New(), audit.New(), logging.New(), dns.New(), mk8s.New(), applications.New(), tunnel.New(), capacity.New(), billing.New(), quotas.New(), mspmlflow.New(), msppostgresql.New()))
 }
